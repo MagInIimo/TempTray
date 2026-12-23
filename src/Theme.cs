@@ -176,50 +176,62 @@ namespace TempTray
 
         public static FrameworkElement CreateGpuIcon(double size, Color color)
         {
-            // High-contrast unmistakable GPU graphics card silhouette (bracket + body + twin fans + PCIe connector)
+            // Wide sleek low-profile GPU card: L-bracket on left + shroud + single large fan turbine (NOT two "eyes"!) + heatsink bars + PCIe tab
             Brush b = FreezeBrush(color);
             Canvas c = new Canvas();
-            c.Width = 18;
+            c.Width = 20;
             c.Height = 14;
 
-            // Left metal I/O bracket
-            Rectangle brk = new Rectangle { Width = 1.6, Height = 12, RadiusX = 0.6, RadiusY = 0.6, Fill = b };
-            Canvas.SetLeft(brk, 0.4);
-            Canvas.SetTop(brk, 1.0);
-            c.Children.Add(brk);
+            // Left metal I/O bracket (L-shape dropping slightly lower)
+            Path bracket = new Path();
+            bracket.Data = Geometry.Parse("M0.8,2.0 L2.6,2.0 L2.6,12.2");
+            bracket.Stroke = b;
+            bracket.StrokeThickness = 1.65;
+            bracket.StrokeStartLineCap = PenLineCap.Round;
+            bracket.StrokeEndLineCap = PenLineCap.Round;
+            bracket.StrokeLineJoin = PenLineJoin.Round;
+            c.Children.Add(bracket);
 
-            // Top bracket tab
-            Rectangle tab = new Rectangle { Width = 3.0, Height = 1.5, RadiusX = 0.5, RadiusY = 0.5, Fill = b };
-            Canvas.SetLeft(tab, 0.4);
-            Canvas.SetTop(tab, 0.6);
-            c.Children.Add(tab);
-
-            // Main shroud body
-            Rectangle body = new Rectangle { Width = 14.0, Height = 8.4, RadiusX = 1.4, RadiusY = 1.4, Stroke = b, StrokeThickness = 1.5 };
-            Canvas.SetLeft(body, 3.0);
-            Canvas.SetTop(body, 2.2);
+            // Main wide low-profile GPU shroud
+            Rectangle body = new Rectangle { Width = 15.0, Height = 8.4, RadiusX = 1.5, RadiusY = 1.5, Stroke = b, StrokeThickness = 1.5 };
+            Canvas.SetLeft(body, 4.0);
+            Canvas.SetTop(body, 2.4);
             c.Children.Add(body);
 
-            // Two crisp fan rings (makes it instantly recognizable as a GPU, NOT a dollar bill!)
-            Ellipse f1 = new Ellipse { Width = 3.8, Height = 3.8, Stroke = b, StrokeThickness = 1.25 };
-            Canvas.SetLeft(f1, 5.0);
-            Canvas.SetTop(f1, 4.5);
-            c.Children.Add(f1);
+            // Three short heatsink / backplate stripes on the left side
+            c.Children.Add(MakePin(6.1, 4.5, 3.0, 1.15, b));
+            c.Children.Add(MakePin(6.1, 6.2, 3.0, 1.15, b));
+            c.Children.Add(MakePin(6.1, 7.9, 3.0, 1.15, b));
 
-            Ellipse f2 = new Ellipse { Width = 3.8, Height = 3.8, Stroke = b, StrokeThickness = 1.25 };
-            Canvas.SetLeft(f2, 10.6);
-            Canvas.SetTop(f2, 4.5);
-            c.Children.Add(f2);
+            // Single bold cooling fan turbine on the right (ring + hub + 4 crisp blades — zero robot-eyes effect!)
+            double cx = 14.0;
+            double cy = 6.6;
+            Ellipse fanRing = new Ellipse { Width = 5.4, Height = 5.4, Stroke = b, StrokeThickness = 1.15 };
+            Canvas.SetLeft(fanRing, cx - 2.7);
+            Canvas.SetTop(fanRing, cy - 2.7);
+            c.Children.Add(fanRing);
 
-            // Bottom PCIe gold-finger bar
-            Rectangle pcie = new Rectangle { Width = 7.4, Height = 1.7, RadiusX = 0.5, RadiusY = 0.5, Fill = b };
-            Canvas.SetLeft(pcie, 4.2);
-            Canvas.SetTop(pcie, 11.4);
-            c.Children.Add(pcie);
+            Ellipse hub = new Ellipse { Width = 2.0, Height = 2.0, Fill = b };
+            Canvas.SetLeft(hub, cx - 1.0);
+            Canvas.SetTop(hub, cy - 1.0);
+            c.Children.Add(hub);
+
+            Path blades = new Path();
+            blades.Data = Geometry.Parse(
+                "M14.0,4.2 L14.0,9.0 M11.6,6.6 L16.4,6.6");
+            blades.Stroke = b;
+            blades.StrokeThickness = 1.05;
+            blades.StrokeStartLineCap = PenLineCap.Round;
+            blades.StrokeEndLineCap = PenLineCap.Round;
+            c.Children.Add(blades);
+
+            // Short PCIe edge connector tabs along bottom
+            c.Children.Add(MakePin(5.6, 11.4, 2.6, 1.5, b));
+            c.Children.Add(MakePin(9.2, 11.4, 4.8, 1.5, b));
 
             Viewbox vb = new Viewbox();
-            vb.Width = size * 1.18;
-            vb.Height = size;
+            vb.Width = size * 1.32;
+            vb.Height = size * 0.96;
             vb.Stretch = Stretch.Uniform;
             vb.Child = c;
             return vb;

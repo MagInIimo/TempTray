@@ -295,7 +295,7 @@ namespace TempTray
 
             TextBlock title = new TextBlock
             {
-                Text = "Установка TempTray v1.0.2",
+                Text = "Установка TempTray v1.0.3",
                 FontFamily = Theme.DisplayFont,
                 FontSize = 15.5,
                 FontWeight = FontWeights.SemiBold,
@@ -574,7 +574,7 @@ namespace TempTray
                     ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
                     using (WebClient wc = new WebClient())
                     {
-                        wc.Headers.Add("User-Agent", "TempTray/1.0.2");
+                        wc.Headers.Add("User-Agent", "TempTray/1.0.3");
                         wc.DownloadFile("https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe", tempSetup);
                     }
 
