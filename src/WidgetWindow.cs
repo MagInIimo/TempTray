@@ -514,42 +514,40 @@ namespace TempTray
             }
 
             // Default: Stacked two-line pill (matches native Windows 11 clock cadence)
-            host.Margin = new Thickness(8, 2, 9, 2);
+            host.Margin = new Thickness(cfg.ShowLabels ? 8 : 7, 2, 9, 2);
             host.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             host.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-            UIElement rowCpu = BuildStackedRow(cfg.ShowLabels ? "CPU" : null, cpuText, cpuAccent, cpuValColor, pal);
+            UIElement rowCpu = BuildStackedRow(true, cfg.ShowLabels ? "CPU" : null, cpuText, cpuAccent, cpuValColor, pal);
             Grid.SetRow(rowCpu, 0);
             host.Children.Add(rowCpu);
 
-            UIElement rowGpu = BuildStackedRow(cfg.ShowLabels ? "GPU" : null, gpuText, gpuAccent, gpuValColor, pal);
+            UIElement rowGpu = BuildStackedRow(false, cfg.ShowLabels ? "GPU" : null, gpuText, gpuAccent, gpuValColor, pal);
             Grid.SetRow(rowGpu, 1);
             host.Children.Add(rowGpu);
         }
 
-        private static UIElement BuildStackedRow(string label, string tempText, Color accent, Color valColor, Palette pal)
+        private static UIElement BuildStackedRow(bool isCpu, string label, string tempText, Color accent, Color valColor, Palette pal)
         {
             Grid g = new Grid();
             g.VerticalAlignment = VerticalAlignment.Center;
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
-            if (label != null)
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            // Vertical mini indicator bar
-            Border bar = new Border();
-            bar.Width = 3;
-            bar.Height = 10;
-            bar.CornerRadius = new CornerRadius(1.5);
-            bar.Background = Theme.FreezeBrush(accent);
-            bar.HorizontalAlignment = HorizontalAlignment.Left;
-            bar.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(bar, 0);
-            g.Children.Add(bar);
-
-            int valCol = 1;
             if (label != null)
             {
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                // Vertical mini indicator bar
+                Border bar = new Border();
+                bar.Width = 3;
+                bar.Height = 10;
+                bar.CornerRadius = new CornerRadius(1.5);
+                bar.Background = Theme.FreezeBrush(accent);
+                bar.HorizontalAlignment = HorizontalAlignment.Left;
+                bar.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn(bar, 0);
+                g.Children.Add(bar);
+
                 TextBlock lbl = new TextBlock();
                 lbl.Text = label;
                 lbl.FontFamily = Theme.UiFont;
@@ -560,8 +558,33 @@ namespace TempTray
                 lbl.HorizontalAlignment = HorizontalAlignment.Left;
                 Grid.SetColumn(lbl, 1);
                 g.Children.Add(lbl);
-                valCol = 2;
+
+                TextBlock valL = new TextBlock();
+                valL.Text = tempText;
+                valL.FontFamily = Theme.NumFont;
+                valL.FontSize = 12.0;
+                valL.FontWeight = FontWeights.SemiBold;
+                valL.Foreground = Theme.FreezeBrush(valColor);
+                valL.VerticalAlignment = VerticalAlignment.Center;
+                valL.HorizontalAlignment = HorizontalAlignment.Right;
+                valL.Margin = new Thickness(0, -0.5, 0, 0);
+                Grid.SetColumn(valL, 2);
+                g.Children.Add(valL);
+                return g;
             }
+
+            // When labels are hidden in Stacked mode, show crisp CPU/GPU icons so it stays distinct from Compact mode!
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            FrameworkElement icon = isCpu
+                ? Theme.CreateCpuIcon(13.0, accent)
+                : Theme.CreateGpuIcon(11.8, accent);
+            icon.HorizontalAlignment = HorizontalAlignment.Center;
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            icon.Margin = new Thickness(0, 0, 3, 0);
+            Grid.SetColumn(icon, 0);
+            g.Children.Add(icon);
 
             TextBlock val = new TextBlock();
             val.Text = tempText;
@@ -572,7 +595,7 @@ namespace TempTray
             val.VerticalAlignment = VerticalAlignment.Center;
             val.HorizontalAlignment = HorizontalAlignment.Right;
             val.Margin = new Thickness(0, -0.5, 0, 0);
-            Grid.SetColumn(val, valCol);
+            Grid.SetColumn(val, 1);
             g.Children.Add(val);
 
             return g;
