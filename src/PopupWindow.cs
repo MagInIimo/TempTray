@@ -427,9 +427,9 @@ namespace TempTray
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            FrameworkElement icon = Theme.CreateCpuIcon(18, Color.FromRgb(0x38, 0xBD, 0xF8));
-            icon.Margin = new Thickness(0, 2, 8, 0);
-            icon.VerticalAlignment = VerticalAlignment.Top;
+            FrameworkElement icon = Theme.CreateCpuIcon(22, Color.FromRgb(0x38, 0xBD, 0xF8));
+            icon.Margin = new Thickness(0, 0, 10, 0);
+            icon.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(icon, 0);
             top.Children.Add(icon);
 
@@ -577,9 +577,9 @@ namespace TempTray
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            FrameworkElement icon = Theme.CreateGpuIcon(17, Color.FromRgb(0x34, 0xD3, 0x99));
-            icon.Margin = new Thickness(0, 2, 8, 0);
-            icon.VerticalAlignment = VerticalAlignment.Top;
+            FrameworkElement icon = Theme.CreateGpuIcon(19, Color.FromRgb(0x34, 0xD3, 0x99));
+            icon.Margin = new Thickness(0, 0, 10, 0);
+            icon.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(icon, 0);
             top.Children.Add(icon);
 
