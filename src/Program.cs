@@ -33,6 +33,14 @@ namespace TempTray
             if (args != null && args.Length > 0)
             {
                 string cmd = args[0].ToLowerInvariant();
+                if (cmd == "--startup")
+                {
+                    if (!TaskbarInterop.IsStartupApprovedEnabled())
+                        return 0;
+                    if (TaskbarInterop.IsAutostartTaskInstalled())
+                        TaskbarInterop.RunAutostartTask();
+                    return 0;
+                }
                 if (cmd == "--diag")
                 {
                     return RunDiagnostics();
@@ -58,7 +66,7 @@ namespace TempTray
                 {
                     if (HardwareMonitor.CheckIsElevated())
                         return SelfSetup.RunElevatedSetupGui(true);
-                    runSetup = true;
+                    return TryRelaunchSelfElevated("--setup-auto") ? 0 : 1;
                 }
                 if (cmd == "--uninstall")
                 {
@@ -68,7 +76,7 @@ namespace TempTray
                         SelfSetup.UninstallAndExit(null);
                         return 0;
                     }
-                    return 1;
+                    return TryRelaunchSelfElevated("--uninstall") ? 0 : 1;
                 }
                 if (cmd == "--no-elevate")
                 {
@@ -81,9 +89,11 @@ namespace TempTray
             }
 
             // Explicit elevated self-setup mode (single-file installer!)
-            if (runSetup && HardwareMonitor.CheckIsElevated())
+            if (runSetup)
             {
-                return SelfSetup.RunElevatedSetupGui();
+                if (HardwareMonitor.CheckIsElevated())
+                    return SelfSetup.RunElevatedSetupGui();
+                return TryRelaunchSelfElevated("--setup") ? 0 : 0;
             }
 
             // Single-file zero-config UX: if a user double-clicks a lone TempTray.exe downloaded anywhere
@@ -101,11 +111,13 @@ namespace TempTray
                 // User declined UAC — continue in portable GPU-only mode so something still works cleanly!
             }
 
-            // If launched manually from Program Files without admin rights while the elevated task exists,
-            // transparently delegate to the Scheduled Task (zero UAC prompt, full CPU sensors!).
-            if (!noElevate && !HardwareMonitor.CheckIsElevated() && TaskbarInterop.IsAutostartTaskInstalled())
+            // If launched manually from Program Files without admin rights, delegate to the elevated
+            // on-demand Scheduled Task (zero UAC prompt, full CPU sensors!), or prompt UAC once if task missing.
+            if (!noElevate && !HardwareMonitor.CheckIsElevated())
             {
-                if (TaskbarInterop.RunAutostartTask())
+                if (TaskbarInterop.IsAutostartTaskInstalled() && TaskbarInterop.RunAutostartTask())
+                    return 0;
+                if (!portable && TryRelaunchSelfElevated(null))
                     return 0;
             }
 
@@ -130,6 +142,25 @@ namespace TempTray
             {
                 TempTrayApp app = new TempTrayApp();
                 return app.Run();
+            }
+        }
+
+        private static bool TryRelaunchSelfElevated(string arguments)
+        {
+            try
+            {
+                string exe = Process.GetCurrentProcess().MainModule.FileName;
+                ProcessStartInfo psi = string.IsNullOrEmpty(arguments)
+                    ? new ProcessStartInfo(exe)
+                    : new ProcessStartInfo(exe, arguments);
+                psi.UseShellExecute = true;
+                psi.Verb = "runas";
+                Process.Start(psi);
+                return true;
+            }
+            catch
+            {
+                return false;
             }
         }
 
@@ -395,6 +426,7 @@ namespace TempTray
         private int _pollingFlag;
         private int _autostartBusy;
         private bool _autostartState;
+        private bool _taskInstalled;
         private bool _widgetVisible;
         private int _lastLeft = int.MinValue;
         private int _lastTop = int.MinValue;
@@ -437,10 +469,12 @@ namespace TempTray
             SchedulePollNow();
             ThreadPool.QueueUserWorkItem(delegate
             {
-                bool enabled = TaskbarInterop.IsAutostartTaskInstalled();
+                bool taskExists = TaskbarInterop.IsAutostartTaskInstalled();
+                bool enabled = taskExists && TaskbarInterop.IsAutostartEnabledFast();
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     if (_shuttingDown) return;
+                    _taskInstalled = taskExists;
                     _autostartState = enabled;
                     _widget.InvalidateAutostartCache(enabled);
                     _popup.SetAutostartState(enabled);
@@ -460,6 +494,7 @@ namespace TempTray
             _widget.MenuOpening += delegate
             {
                 if (_popup.IsVisible) _popup.ClosePopup();
+                SyncAutostartFromSystem();
             };
             _widget.TogglePopupRequested += TogglePopup;
             _widget.OpenPopupRequested += delegate { if (!_popup.IsVisible) OpenPopup(); };
@@ -623,9 +658,18 @@ namespace TempTray
             OpenPopup();
         }
 
+        private void SyncAutostartFromSystem()
+        {
+            bool enabled = _taskInstalled && TaskbarInterop.IsAutostartEnabledFast();
+            _autostartState = enabled;
+            _widget.InvalidateAutostartCache(enabled);
+            _popup.SetAutostartState(enabled);
+        }
+
         private void OpenPopup()
         {
             _widget.CloseOpenMenu();
+            SyncAutostartFromSystem();
             IntPtr tbHwnd;
             TaskbarInterop.RECT tbRect;
             TaskbarInterop.RECT trayRect;
@@ -719,45 +763,17 @@ namespace TempTray
             if (Interlocked.Exchange(ref _autostartBusy, 1) == 1)
                 return;
 
-            bool targetEnabled = !_autostartState;
+            bool currentEnabled = _taskInstalled && TaskbarInterop.IsAutostartEnabledFast();
+            bool targetEnabled = !currentEnabled;
 
-            if (!_monitor.IsElevated)
+            if (!_monitor.IsElevated && (targetEnabled && !_taskInstalled))
             {
                 Interlocked.Exchange(ref _autostartBusy, 0);
-                if (targetEnabled)
-                {
-                    RunElevatedSetupOrRelaunch();
-                }
-                else
-                {
-                    try
-                    {
-                        ProcessStartInfo psi = new ProcessStartInfo("schtasks.exe", "/Delete /TN \"TempTray\" /F");
-                        psi.UseShellExecute = true;
-                        psi.Verb = "runas";
-                        psi.WindowStyle = ProcessWindowStyle.Hidden;
-                        Process p = Process.Start(psi);
-                        if (p != null)
-                        {
-                            ThreadPool.QueueUserWorkItem(delegate
-                            {
-                                try { p.WaitForExit(15000); } catch { }
-                                bool st = TaskbarInterop.IsAutostartTaskInstalled();
-                                Dispatcher.BeginInvoke(new Action(delegate
-                                {
-                                    _autostartState = st;
-                                    _widget.InvalidateAutostartCache(st);
-                                    _popup.SetAutostartState(st);
-                                }));
-                            });
-                        }
-                    }
-                    catch { }
-                }
+                RunElevatedSetupOrRelaunch();
                 return;
             }
 
-            // Instant optimistic UI update (0 ms!) — then commit via fast schtasks.exe (~40 ms) off the UI thread.
+            // Instant optimistic UI update (0 ms!) — writes HKCU\Run + StartupApproved\Run in sync with Task Manager.
             _autostartState = targetEnabled;
             _widget.InvalidateAutostartCache(targetEnabled);
             _popup.SetAutostartState(targetEnabled);
@@ -765,19 +781,24 @@ namespace TempTray
             string exePath = Process.GetCurrentProcess().MainModule.FileName;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                bool ok;
-                string err;
+                bool ok = true;
+                string err = "";
                 try
                 {
-                    if (targetEnabled)
+                    if (targetEnabled && _monitor.IsElevated)
+                    {
                         ok = TaskbarInterop.RegisterAutostartTaskElevated(exePath, out err);
-                    else
-                        ok = TaskbarInterop.DeleteAutostartTaskElevated(out err);
+                        if (ok) _taskInstalled = true;
+                    }
+                    if (ok)
+                    {
+                        ok = TaskbarInterop.SetRunEntryEnabled(exePath, targetEnabled, out err);
+                    }
 
                     if (!ok)
                         LogFatalError(targetEnabled ? "EnableAutostart" : "DisableAutostart", new Exception(err));
 
-                    bool actual = ok ? targetEnabled : TaskbarInterop.IsAutostartTaskInstalled();
+                    bool actual = _taskInstalled && TaskbarInterop.IsAutostartEnabledFast();
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
                         if (_shuttingDown) return;

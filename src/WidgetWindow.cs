@@ -95,9 +95,9 @@ namespace TempTray
 
         private bool GetAutostartCached()
         {
-            if ((DateTime.UtcNow - _autostartCacheTime).TotalSeconds > 5.0)
+            if ((DateTime.UtcNow - _autostartCacheTime).TotalSeconds > 1.0)
             {
-                _autostartCached = TaskbarInterop.IsAutostartTaskInstalled();
+                _autostartCached = TaskbarInterop.IsAutostartEnabledFast();
                 _autostartCacheTime = DateTime.UtcNow;
             }
             return _autostartCached;

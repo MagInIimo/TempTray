@@ -352,6 +352,107 @@ namespace TempTray
             }
         }
 
+        private const string RunKeyPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+        private const string StartupApprovedRunKeyPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        public const string StartupRunValueName = "TempTray";
+
+        public static bool IsRunEntryInstalled()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKeyPath))
+                {
+                    if (key == null) return false;
+                    string val = key.GetValue(StartupRunValueName) as string;
+                    return !string.IsNullOrWhiteSpace(val);
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static bool IsStartupApprovedEnabled()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(StartupApprovedRunKeyPath))
+                {
+                    if (key == null) return true;
+                    byte[] data = key.GetValue(StartupRunValueName) as byte[];
+                    if (data == null || data.Length == 0) return true;
+                    // Windows convention: even first byte (0x02/0x06) = Enabled, odd (0x03/0x07) = Disabled
+                    return (data[0] & 0x01) == 0;
+                }
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
+        public static bool IsAutostartEnabledFast()
+        {
+            return IsRunEntryInstalled() && IsStartupApprovedEnabled();
+        }
+
+        public static bool SetRunEntryEnabled(string exePath, bool enabled, out string error)
+        {
+            error = "";
+            try
+            {
+                using (RegistryKey runKey = Registry.CurrentUser.CreateSubKey(RunKeyPath))
+                {
+                    if (runKey == null) { error = "Не удалось открыть HKCU\\...\\Run"; return false; }
+                    runKey.SetValue(StartupRunValueName, "\"" + exePath + "\" --startup", RegistryValueKind.String);
+                }
+
+                using (RegistryKey appKey = Registry.CurrentUser.CreateSubKey(StartupApprovedRunKeyPath))
+                {
+                    if (appKey == null) { error = "Не удалось открыть StartupApproved\\Run"; return false; }
+                    byte[] state = new byte[12];
+                    if (enabled)
+                    {
+                        state[0] = 0x02;
+                    }
+                    else
+                    {
+                        state[0] = 0x03;
+                        byte[] ft = BitConverter.GetBytes(DateTime.UtcNow.ToFileTimeUtc());
+                        Array.Copy(ft, 0, state, 4, 8);
+                    }
+                    appKey.SetValue(StartupRunValueName, state, RegistryValueKind.Binary);
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        public static void RemoveStartupRegistryEntries()
+        {
+            try
+            {
+                using (RegistryKey runKey = Registry.CurrentUser.OpenSubKey(RunKeyPath, true))
+                {
+                    if (runKey != null) runKey.DeleteValue(StartupRunValueName, false);
+                }
+            }
+            catch { }
+            try
+            {
+                using (RegistryKey appKey = Registry.CurrentUser.OpenSubKey(StartupApprovedRunKeyPath, true))
+                {
+                    if (appKey != null) appKey.DeleteValue(StartupRunValueName, false);
+                }
+            }
+            catch { }
+        }
+
         public static bool RegisterAutostartTaskElevated(string exePath, out string error)
         {
             error = "";
@@ -364,6 +465,8 @@ namespace TempTray
                 string xmlExe = System.Security.SecurityElement.Escape(exePath);
                 string xmlDir = System.Security.SecurityElement.Escape(workDir);
 
+                // On-demand elevated task WITHOUT LogonTrigger: actual login startup is controlled natively
+                // via HKCU\...\Run + Task Manager Startup apps (StartupApproved\Run) for true two-way sync!
                 string xml =
                     "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n" +
                     "<Task version=\"1.4\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n" +
@@ -371,12 +474,6 @@ namespace TempTray
                     "    <Description>TempTray — виджет температуры CPU и GPU в панели задач</Description>\r\n" +
                     "    <URI>\\TempTray</URI>\r\n" +
                     "  </RegistrationInfo>\r\n" +
-                    "  <Triggers>\r\n" +
-                    "    <LogonTrigger>\r\n" +
-                    "      <Enabled>true</Enabled>\r\n" +
-                    "      <UserId>" + xmlUser + "</UserId>\r\n" +
-                    "    </LogonTrigger>\r\n" +
-                    "  </Triggers>\r\n" +
                     "  <Principals>\r\n" +
                     "    <Principal id=\"Author\">\r\n" +
                     "      <UserId>" + xmlUser + "</UserId>\r\n" +
@@ -389,7 +486,7 @@ namespace TempTray
                     "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n" +
                     "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n" +
                     "    <AllowHardTerminate>true</AllowHardTerminate>\r\n" +
-                    "    <StartWhenAvailable>true</StartWhenAvailable>\r\n" +
+                    "    <StartWhenAvailable>false</StartWhenAvailable>\r\n" +
                     "    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>\r\n" +
                     "    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n" +
                     "    <Enabled>true</Enabled>\r\n" +

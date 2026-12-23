@@ -69,22 +69,28 @@ try {
     if (-not [string]::IsNullOrWhiteSpace($csUser)) { $userId = $csUser }
 } catch {}
 
-Write-Output "Registering elevated logon Scheduled Task 'TempTray' for $userId..."
+Write-Output "Registering on-demand elevated task 'TempTray' for $userId and Task Manager Startup entry..."
 Unregister-ScheduledTask -TaskName 'TempTray' -Confirm:$false -ErrorAction SilentlyContinue
 
 $action = New-ScheduledTaskAction -Execute $targetExe -WorkingDirectory $installDir
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $userId
 $principal = New-ScheduledTaskPrincipal -UserId $userId -LogonType Interactive -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet `
     -AllowStartIfOnBatteries `
     -DontStopIfGoingOnBatteries `
-    -StartWhenAvailable `
     -ExecutionTimeLimit ([TimeSpan]::Zero) `
     -MultipleInstances IgnoreNew `
     -RestartCount 3 `
     -RestartInterval (New-TimeSpan -Minutes 1)
 
-Register-ScheduledTask -TaskName 'TempTray' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Виджет температуры CPU и GPU в панели задач (с правами администратора для PawnIO)' | Out-Null
+Register-ScheduledTask -TaskName 'TempTray' -Action $action -Principal $principal -Settings $settings -Description 'Виджет температуры CPU и GPU в панели задач (с правами администратора для PawnIO)' | Out-Null
+
+$runKey = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
+$approvedKey = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+New-Item -Path $runKey -Force | Out-Null
+Set-ItemProperty -Path $runKey -Name 'TempTray' -Value "`"$targetExe`" --startup" -Type String
+New-Item -Path $approvedKey -Force | Out-Null
+[byte[]]$enabledBytes = 2,0,0,0,0,0,0,0,0,0,0,0
+Set-ItemProperty -Path $approvedKey -Name 'TempTray' -Value $enabledBytes -Type Binary
 
 # Ensure PawnIO driver is installed and running (needed for real Intel CPU temps)
 $pawnDll = Join-Path $env:ProgramFiles 'PawnIO\PawnIOLib.dll'

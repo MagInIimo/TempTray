@@ -16,8 +16,10 @@ if (Test-Path $installedExe) {
 Get-Process -Name 'TempTray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 300
 
-Write-Output 'Removing Scheduled Task TempTray...'
+Write-Output 'Removing Scheduled Task and Task Manager startup entries...'
 Unregister-ScheduledTask -TaskName 'TempTray' -Confirm:$false -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'TempTray' -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' -Name 'TempTray' -ErrorAction SilentlyContinue
 
 Write-Output 'Removing Start Menu shortcut and Apps & Features entry...'
 $lnk = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'TempTray.lnk'

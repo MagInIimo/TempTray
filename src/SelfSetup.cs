@@ -216,13 +216,11 @@ namespace TempTray
                             TryStartPawnIoService();
                         }
 
-                        bool taskOk = false;
-                        if (doAutostart)
-                        {
-                            setStatus(Loc.T("Настройка автозапуска…", "Configuring autostart…"));
-                            string taskErr;
-                            taskOk = TaskbarInterop.RegisterAutostartTaskElevated(destExe, out taskErr);
-                        }
+                        setStatus(Loc.T("Настройка автозапуска…", "Configuring autostart…"));
+                        string taskErr;
+                        bool taskOk = TaskbarInterop.RegisterAutostartTaskElevated(destExe, out taskErr);
+                        string runErr;
+                        TaskbarInterop.SetRunEntryEnabled(destExe, doAutostart, out runErr);
 
                         setStatus(Loc.T("Создание ярлыка и записи в «Приложения»…", "Creating Start Menu shortcut & uninstall entry…"));
                         CreateStartMenuShortcut(destExe, installDir);
@@ -307,7 +305,7 @@ namespace TempTray
 
             TextBlock title = new TextBlock
             {
-                Text = Loc.T("Установка TempTray v1.3.2", "TempTray v1.3.2 Setup"),
+                Text = Loc.T("Установка TempTray v1.3.3", "TempTray v1.3.3 Setup"),
                 FontFamily = Theme.DisplayFont,
                 FontSize = 15.5,
                 FontWeight = FontWeights.SemiBold,
@@ -588,7 +586,7 @@ namespace TempTray
                     ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
                     using (WebClient wc = new WebClient())
                     {
-                        wc.Headers.Add("User-Agent", "TempTray/1.3.2");
+                        wc.Headers.Add("User-Agent", "TempTray/1.3.3");
                         wc.DownloadFile("https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe", tempSetup);
                     }
 
@@ -658,7 +656,7 @@ namespace TempTray
                 {
                     if (key == null) return;
                     key.SetValue("DisplayName", "TempTray");
-                    key.SetValue("DisplayVersion", "1.3.2");
+                    key.SetValue("DisplayVersion", "1.3.3");
                     key.SetValue("Publisher", "MagInIimo");
                     key.SetValue("DisplayIcon", exePath + ",0");
                     key.SetValue("InstallLocation", installDir);
@@ -778,6 +776,7 @@ namespace TempTray
 
             string err;
             TaskbarInterop.DeleteAutostartTaskElevated(out err);
+            TaskbarInterop.RemoveStartupRegistryEntries();
             RemoveShortcutAndUninstallEntry();
 
             string installDir = GetInstallDir();
