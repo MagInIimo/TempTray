@@ -1,0 +1,9 @@
+dist/
+*.zip
+*.log
+*.user
+*.suo
+.vs/
+.vscode/
+obj/
+bin/

@@ -1,0 +1,966 @@
+using System;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Shapes;
+
+namespace TempTray
+{
+    public sealed class PopupWindow : Window
+    {
+        private readonly AppConfig _config;
+        private Palette _palette;
+        private SensorSnapshot _snapshot;
+        private bool _isLight;
+
+        private Border _rootBorder;
+        private TextBlock _statusBadgeText;
+        private Ellipse _statusDot;
+
+        // CPU elements
+        private TextBlock _cpuNameText;
+        private TextBlock _cpuTempText;
+        private TextBlock _cpuMinMaxText;
+        private TextBlock _cpuLoadText;
+        private TextBlock _cpuPowerText;
+        private TextBlock _cpuClockText;
+        private ProgressBar _cpuLoadBar;
+        private SparklineGraph _cpuChart;
+        private Border _cpuAdminBanner;
+        private UniformGrid _cpuCoresGrid;
+        private TextBlock _cpuCoresHeader;
+
+        // GPU elements
+        private TextBlock _gpuNameText;
+        private TextBlock _gpuTempText;
+        private TextBlock _gpuMinMaxText;
+        private TextBlock _gpuLoadText;
+        private TextBlock _gpuVramText;
+        private TextBlock _gpuPowerText;
+        private TextBlock _gpuFanText;
+        private TextBlock _gpuClockText;
+        private ProgressBar _gpuLoadBar;
+        private SparklineGraph _gpuChart;
+
+        // Footer quick toggles
+        private Button _btnStacked;
+        private Button _btnHoriz;
+        private Button _btnCompact;
+        private Button _btnIv1;
+        private Button _btnIv2;
+        private Button _btnIv5;
+        private Button _btnReset;
+        private Button _btnAutostart;
+        private Button _btnExit;
+        private Border _statusPill;
+
+        public DateTime LastClosedUtc { get; private set; }
+        private Rect _lastAnchorWidgetDip;
+        private Rect _lastWorkAreaDip;
+        private bool _hasAnchor;
+        private bool _autostartEnabled;
+        private System.Windows.Threading.DispatcherTimer _dismissTimer;
+        private IntPtr _openedFg;
+        private bool _wasLeftDown;
+        private bool _wasRightDown;
+        private bool _wasMidDown;
+        private uint _myPid;
+
+        public event Action<WidgetLayoutMode> LayoutChanged;
+        public event Action<int> IntervalChanged;
+        public event Action ResetMinMaxRequested;
+        public event Action ToggleAutostartRequested;
+        public event Action ElevateRequested;
+        public event Action ExitRequested;
+
+        public PopupWindow(AppConfig config)
+        {
+            _config = config;
+            _isLight = TaskbarInterop.IsSystemLightTheme();
+            _palette = Palette.Create(_isLight);
+            _snapshot = new SensorSnapshot();
+            LastClosedUtc = DateTime.MinValue;
+
+            Title = "TempTray — Монитор температур";
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ShowInTaskbar = false;
+            Topmost = true;
+            ResizeMode = ResizeMode.NoResize;
+            SizeToContent = SizeToContent.Height;
+            Width = 368;
+            UseLayoutRounding = true;
+            SnapsToDevicePixels = true;
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
+
+            _myPid = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+            _dismissTimer = new System.Windows.Threading.DispatcherTimer(
+                System.Windows.Threading.DispatcherPriority.Input, Dispatcher);
+            _dismissTimer.Interval = TimeSpan.FromMilliseconds(35);
+            _dismissTimer.Tick += OnDismissTick;
+
+            BuildUi();
+
+            Deactivated += delegate
+            {
+                if (IsVisible)
+                {
+                    ClosePopup();
+                }
+            };
+
+            KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.Key == Key.Escape)
+                {
+                    ClosePopup();
+                }
+            };
+
+            IsVisibleChanged += delegate
+            {
+                if (!IsVisible) _dismissTimer.Stop();
+            };
+
+            Closed += delegate
+            {
+                _dismissTimer.Stop();
+            };
+
+            SizeChanged += delegate
+            {
+                if (IsVisible && _hasAnchor)
+                {
+                    RepositionToAnchor();
+                }
+            };
+        }
+
+        public void ClosePopup()
+        {
+            _dismissTimer.Stop();
+            if (IsVisible)
+            {
+                Hide();
+                LastClosedUtc = DateTime.UtcNow;
+            }
+        }
+
+        private void OnDismissTick(object sender, EventArgs e)
+        {
+            if (!IsVisible)
+            {
+                _dismissTimer.Stop();
+                return;
+            }
+
+            if ((TaskbarInterop.GetAsyncKeyState(TaskbarInterop.VK_ESCAPE) & 0x8000) != 0)
+            {
+                ClosePopup();
+                return;
+            }
+
+            IntPtr curFg = TaskbarInterop.GetForegroundWindow();
+            if (_openedFg != IntPtr.Zero && curFg != _openedFg && !IsWindowOwnedByMe(curFg))
+            {
+                ClosePopup();
+                return;
+            }
+
+            bool lDown = (TaskbarInterop.GetAsyncKeyState(TaskbarInterop.VK_LBUTTON) & 0x8000) != 0;
+            bool rDown = (TaskbarInterop.GetAsyncKeyState(TaskbarInterop.VK_RBUTTON) & 0x8000) != 0;
+            bool mDown = (TaskbarInterop.GetAsyncKeyState(TaskbarInterop.VK_MBUTTON) & 0x8000) != 0;
+
+            bool lPressed = lDown && !_wasLeftDown;
+            bool rPressed = rDown && !_wasRightDown;
+            bool mPressed = mDown && !_wasMidDown;
+
+            _wasLeftDown = lDown;
+            _wasRightDown = rDown;
+            _wasMidDown = mDown;
+
+            if (lPressed || rPressed || mPressed)
+            {
+                TaskbarInterop.POINT pt;
+                if (TaskbarInterop.GetCursorPos(out pt))
+                {
+                    IntPtr hit = TaskbarInterop.WindowFromPoint(pt);
+                    if (!IsWindowOwnedByMe(hit))
+                    {
+                        ClosePopup();
+                    }
+                }
+            }
+        }
+
+        private bool IsWindowOwnedByMe(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            uint pid;
+            TaskbarInterop.GetWindowThreadProcessId(hwnd, out pid);
+            return pid == _myPid;
+        }
+
+        public void UpdateAnchorIfVisible(Rect widgetDipRect, Rect workAreaDip)
+        {
+            if (!IsVisible) return;
+            _lastAnchorWidgetDip = widgetDipRect;
+            _lastWorkAreaDip = workAreaDip;
+            _hasAnchor = true;
+            RepositionToAnchor();
+        }
+
+        public void SetAutostartState(bool enabled)
+        {
+            _autostartEnabled = enabled;
+            UpdateToggleHighlights();
+        }
+
+        public void SetTheme(bool isLight)
+        {
+            if (_isLight == isLight) return;
+            _isLight = isLight;
+            _palette = Palette.Create(isLight);
+            BuildUi();
+            UpdateSnapshot(_snapshot);
+        }
+
+        public void ShowAboveAnchor(Rect widgetDipRect, Rect workAreaDip)
+        {
+            _lastAnchorWidgetDip = widgetDipRect;
+            _lastWorkAreaDip = workAreaDip;
+            _hasAnchor = true;
+
+            RepositionToAnchor();
+
+            Opacity = 0;
+            Show();
+            // Re-apply position after actual WPF layout pass so first open is never shifted down
+            UpdateLayout();
+            RepositionToAnchor();
+            IntPtr myHwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (myHwnd != IntPtr.Zero)
+                TaskbarInterop.SetForegroundWindow(myHwnd);
+            Activate();
+
+            _wasLeftDown = (TaskbarInterop.GetAsyncKeyState(TaskbarInterop.VK_LBUTTON) & 0x8000) != 0;
+            _wasRightDown = (TaskbarInterop.GetAsyncKeyState(TaskbarInterop.VK_RBUTTON) & 0x8000) != 0;
+            _wasMidDown = (TaskbarInterop.GetAsyncKeyState(TaskbarInterop.VK_MBUTTON) & 0x8000) != 0;
+            _openedFg = TaskbarInterop.GetForegroundWindow();
+            _dismissTimer.Start();
+
+            DoubleAnimation fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140));
+            fade.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
+            BeginAnimation(OpacityProperty, fade);
+        }
+
+        private void RepositionToAnchor()
+        {
+            if (!_hasAnchor) return;
+
+            UIElement contentEl = Content as UIElement;
+            double measuredH = 0;
+            if (IsLoaded && ActualHeight > 100)
+            {
+                measuredH = ActualHeight;
+            }
+            else if (contentEl != null)
+            {
+                contentEl.Measure(new Size(Width, double.PositiveInfinity));
+                measuredH = contentEl.DesiredSize.Height;
+            }
+            if (measuredH < 100) measuredH = 520;
+
+            // 12px outer Grid margin holds the drop shadow; align the VISIBLE card edge cleanly.
+            const double shadowMargin = 12.0;
+
+            double targetLeft = _lastAnchorWidgetDip.Right - Width + shadowMargin;
+            if (targetLeft + Width - shadowMargin > _lastWorkAreaDip.Right - 8)
+                targetLeft = _lastWorkAreaDip.Right - Width + shadowMargin - 8;
+            if (targetLeft + shadowMargin < _lastWorkAreaDip.Left + 8)
+                targetLeft = _lastWorkAreaDip.Left + 8 - shadowMargin;
+
+            double anchorBottom = Math.Min(_lastAnchorWidgetDip.Top, _lastWorkAreaDip.Bottom) - 8;
+            double visibleH = measuredH - shadowMargin * 2;
+            double targetTop = anchorBottom - visibleH - shadowMargin;
+
+            if (targetTop + shadowMargin < _lastWorkAreaDip.Top + 8)
+                targetTop = _lastWorkAreaDip.Top + 8 - shadowMargin;
+
+            Left = Math.Round(targetLeft);
+            Top = Math.Round(targetTop);
+        }
+
+        public UIElement BuildPreviewElement(SensorSnapshot snap, AppConfig cfg, bool isLight)
+        {
+            PopupWindow tmp = new PopupWindow(cfg);
+            tmp._isLight = isLight;
+            tmp._palette = Palette.Create(isLight);
+            tmp._autostartEnabled = true;
+            tmp.BuildUi();
+            tmp.UpdateSnapshot(snap);
+            UIElement root = (UIElement)tmp.Content;
+            tmp.Content = null;
+            return root;
+        }
+
+        private void BuildUi()
+        {
+            // Outer margin for soft drop shadow
+            Grid outer = new Grid();
+            outer.Margin = new Thickness(12);
+
+            _rootBorder = new Border();
+            _rootBorder.Width = 344;
+            _rootBorder.CornerRadius = new CornerRadius(12);
+            _rootBorder.Background = Theme.FreezeBrush(_palette.PopupBg);
+            _rootBorder.BorderBrush = Theme.FreezeBrush(_palette.PopupBorder);
+            _rootBorder.BorderThickness = new Thickness(1);
+            _rootBorder.Padding = new Thickness(14, 12, 14, 12);
+
+            DropShadowEffect shadow = new DropShadowEffect();
+            shadow.BlurRadius = 18;
+            shadow.ShadowDepth = 4;
+            shadow.Opacity = _isLight ? 0.22 : 0.55;
+            shadow.Color = Colors.Black;
+            _rootBorder.Effect = shadow;
+
+            StackPanel main = new StackPanel();
+
+            // Header
+            Grid header = new Grid();
+            header.Margin = new Thickness(0, 0, 0, 10);
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            TextBlock title = new TextBlock();
+            title.Text = "Температура ПК";
+            title.FontFamily = Theme.DisplayFont;
+            title.FontSize = 14.5;
+            title.FontWeight = FontWeights.SemiBold;
+            title.Foreground = Theme.FreezeBrush(_palette.ValueText);
+            title.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(title, 0);
+            header.Children.Add(title);
+
+            _statusPill = new Border();
+            _statusPill.CornerRadius = new CornerRadius(9);
+            _statusPill.Background = Theme.FreezeBrush(_palette.ButtonBg);
+            _statusPill.Padding = new Thickness(8, 3, 8, 3);
+            _statusPill.VerticalAlignment = VerticalAlignment.Center;
+            StackPanel statusSp = new StackPanel { Orientation = Orientation.Horizontal };
+            _statusDot = new Ellipse { Width = 6, Height = 6, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
+            _statusBadgeText = new TextBlock
+            {
+                FontFamily = Theme.UiFont,
+                FontSize = 10.5,
+                Foreground = Theme.FreezeBrush(_palette.MutedText),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            statusSp.Children.Add(_statusDot);
+            statusSp.Children.Add(_statusBadgeText);
+            _statusPill.Child = statusSp;
+            Grid.SetColumn(_statusPill, 1);
+            header.Children.Add(_statusPill);
+            main.Children.Add(header);
+
+            // CPU Card
+            Border cpuCard = BuildCpuCard();
+            cpuCard.Margin = new Thickness(0, 0, 0, 9);
+            main.Children.Add(cpuCard);
+
+            // GPU Card
+            Border gpuCard = BuildGpuCard();
+            gpuCard.Margin = new Thickness(0, 0, 0, 10);
+            main.Children.Add(gpuCard);
+
+            // Footer toolbar
+            main.Children.Add(BuildFooter());
+
+            _rootBorder.Child = main;
+            outer.Children.Add(_rootBorder);
+            Content = outer;
+        }
+
+        private Border BuildCardContainer()
+        {
+            Border b = new Border();
+            b.CornerRadius = new CornerRadius(9);
+            b.Background = Theme.FreezeBrush(_palette.CardBg);
+            b.BorderBrush = Theme.FreezeBrush(_palette.CardBorder);
+            b.BorderThickness = new Thickness(1);
+            b.Padding = new Thickness(12, 10, 12, 10);
+            return b;
+        }
+
+        private Border BuildCpuCard()
+        {
+            Border card = BuildCardContainer();
+            StackPanel sp = new StackPanel();
+
+            // Top row: icon + name + big temp
+            Grid top = new Grid();
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            FrameworkElement icon = Theme.CreateCpuIcon(16, Color.FromRgb(0x38, 0xBD, 0xF8));
+            icon.Margin = new Thickness(0, 2, 8, 0);
+            icon.VerticalAlignment = VerticalAlignment.Top;
+            Grid.SetColumn(icon, 0);
+            top.Children.Add(icon);
+
+            StackPanel nameStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            TextBlock cpuTag = new TextBlock
+            {
+                Text = "ПРОЦЕССОР",
+                FontFamily = Theme.UiFont,
+                FontSize = 9.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(_palette.LabelText)
+            };
+            _cpuNameText = new TextBlock
+            {
+                Text = "Intel Core i7-9700F",
+                FontFamily = Theme.UiFont,
+                FontSize = 12.0,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(_palette.ValueText),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            nameStack.Children.Add(cpuTag);
+            nameStack.Children.Add(_cpuNameText);
+            Grid.SetColumn(nameStack, 1);
+            top.Children.Add(nameStack);
+
+            StackPanel tempStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right };
+            _cpuTempText = new TextBlock
+            {
+                Text = "—°",
+                FontFamily = Theme.DisplayFont,
+                FontSize = 26,
+                FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, -4, 0, -2)
+            };
+            _cpuMinMaxText = new TextBlock
+            {
+                Text = "мин —°  макс —°",
+                FontFamily = Theme.UiFont,
+                FontSize = 9.5,
+                Foreground = Theme.FreezeBrush(_palette.MutedText),
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            tempStack.Children.Add(_cpuTempText);
+            tempStack.Children.Add(_cpuMinMaxText);
+            Grid.SetColumn(tempStack, 2);
+            top.Children.Add(tempStack);
+            sp.Children.Add(top);
+
+            // Admin banner (hidden when elevated/PawnIO ready)
+            _cpuAdminBanner = new Border();
+            _cpuAdminBanner.Visibility = Visibility.Collapsed;
+            _cpuAdminBanner.Margin = new Thickness(0, 8, 0, 2);
+            _cpuAdminBanner.CornerRadius = new CornerRadius(6);
+            _cpuAdminBanner.Background = Theme.FreezeBrush(Color.FromArgb(0x28, 0xFB, 0xBF, 0x24));
+            _cpuAdminBanner.BorderBrush = Theme.FreezeBrush(Color.FromArgb(0x66, 0xFB, 0xBF, 0x24));
+            _cpuAdminBanner.BorderThickness = new Thickness(1);
+            _cpuAdminBanner.Padding = new Thickness(9, 6, 9, 6);
+            Grid bannerGrid = new Grid();
+            bannerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            bannerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            TextBlock bannerTxt = new TextBlock
+            {
+                Text = "Для точной температуры CPU нужны права администратора (PawnIO).",
+                FontFamily = Theme.UiFont,
+                FontSize = 10.5,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = Theme.FreezeBrush(_isLight ? Color.FromRgb(0x92, 0x40, 0x0E) : Color.FromRgb(0xFD, 0xE6, 0x8A)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(bannerTxt, 0);
+            bannerGrid.Children.Add(bannerTxt);
+            Button elevBtn = MakeSmallButton("Включить");
+            elevBtn.Margin = new Thickness(8, 0, 0, 0);
+            elevBtn.VerticalAlignment = VerticalAlignment.Center;
+            elevBtn.Click += delegate { if (ElevateRequested != null) ElevateRequested(); };
+            Grid.SetColumn(elevBtn, 1);
+            bannerGrid.Children.Add(elevBtn);
+            _cpuAdminBanner.Child = bannerGrid;
+            sp.Children.Add(_cpuAdminBanner);
+
+            // Load bar
+            _cpuLoadBar = BuildThinProgressBar();
+            _cpuLoadBar.Margin = new Thickness(0, 8, 0, 5);
+            sp.Children.Add(_cpuLoadBar);
+
+            // Metrics row
+            Grid metrics = new Grid();
+            metrics.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            metrics.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            metrics.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _cpuLoadText = MakeMetricText("Загрузка —%");
+            _cpuPowerText = MakeMetricText("— Вт");
+            _cpuPowerText.HorizontalAlignment = HorizontalAlignment.Center;
+            _cpuClockText = MakeMetricText("— ГГц");
+            _cpuClockText.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(_cpuLoadText, 0);
+            Grid.SetColumn(_cpuPowerText, 1);
+            Grid.SetColumn(_cpuClockText, 2);
+            metrics.Children.Add(_cpuLoadText);
+            metrics.Children.Add(_cpuPowerText);
+            metrics.Children.Add(_cpuClockText);
+            sp.Children.Add(metrics);
+
+            // Sparkline chart
+            Border chartBox = new Border();
+            chartBox.Margin = new Thickness(0, 7, 0, 0);
+            chartBox.CornerRadius = new CornerRadius(5);
+            chartBox.Background = Theme.FreezeBrush(_palette.BarTrack);
+            chartBox.Padding = new Thickness(0, 2, 0, 2);
+            _cpuChart = new SparklineGraph { Height = 36 };
+            chartBox.Child = _cpuChart;
+            sp.Children.Add(chartBox);
+
+            // Per-core mini grid
+            _cpuCoresHeader = new TextBlock
+            {
+                Text = "ПО ЯДРАМ",
+                FontFamily = Theme.UiFont,
+                FontSize = 9.0,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(_palette.MutedText),
+                Margin = new Thickness(0, 8, 0, 3),
+                Visibility = Visibility.Collapsed
+            };
+            sp.Children.Add(_cpuCoresHeader);
+
+            _cpuCoresGrid = new UniformGrid();
+            _cpuCoresGrid.Columns = 4;
+            _cpuCoresGrid.Visibility = Visibility.Collapsed;
+            sp.Children.Add(_cpuCoresGrid);
+
+            card.Child = sp;
+            return card;
+        }
+
+        private Border BuildGpuCard()
+        {
+            Border card = BuildCardContainer();
+            StackPanel sp = new StackPanel();
+
+            Grid top = new Grid();
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            FrameworkElement icon = Theme.CreateGpuIcon(16, Color.FromRgb(0x34, 0xD3, 0x99));
+            icon.Margin = new Thickness(0, 2, 8, 0);
+            icon.VerticalAlignment = VerticalAlignment.Top;
+            Grid.SetColumn(icon, 0);
+            top.Children.Add(icon);
+
+            StackPanel nameStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            TextBlock gpuTag = new TextBlock
+            {
+                Text = "ВИДЕОКАРТА",
+                FontFamily = Theme.UiFont,
+                FontSize = 9.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(_palette.LabelText)
+            };
+            _gpuNameText = new TextBlock
+            {
+                Text = "RTX 2080",
+                FontFamily = Theme.UiFont,
+                FontSize = 12.0,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(_palette.ValueText),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            nameStack.Children.Add(gpuTag);
+            nameStack.Children.Add(_gpuNameText);
+            Grid.SetColumn(nameStack, 1);
+            top.Children.Add(nameStack);
+
+            StackPanel tempStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right };
+            _gpuTempText = new TextBlock
+            {
+                Text = "—°",
+                FontFamily = Theme.DisplayFont,
+                FontSize = 26,
+                FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, -4, 0, -2)
+            };
+            _gpuMinMaxText = new TextBlock
+            {
+                Text = "мин —°  макс —°",
+                FontFamily = Theme.UiFont,
+                FontSize = 9.5,
+                Foreground = Theme.FreezeBrush(_palette.MutedText),
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            tempStack.Children.Add(_gpuTempText);
+            tempStack.Children.Add(_gpuMinMaxText);
+            Grid.SetColumn(tempStack, 2);
+            top.Children.Add(tempStack);
+            sp.Children.Add(top);
+
+            _gpuLoadBar = BuildThinProgressBar();
+            _gpuLoadBar.Margin = new Thickness(0, 8, 0, 5);
+            sp.Children.Add(_gpuLoadBar);
+
+            Grid metrics1 = new Grid();
+            metrics1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            metrics1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            metrics1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _gpuLoadText = MakeMetricText("Загрузка —%");
+            _gpuPowerText = MakeMetricText("— Вт");
+            _gpuPowerText.HorizontalAlignment = HorizontalAlignment.Center;
+            _gpuFanText = MakeMetricText("Кулер —%");
+            _gpuFanText.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(_gpuLoadText, 0);
+            Grid.SetColumn(_gpuPowerText, 1);
+            Grid.SetColumn(_gpuFanText, 2);
+            metrics1.Children.Add(_gpuLoadText);
+            metrics1.Children.Add(_gpuPowerText);
+            metrics1.Children.Add(_gpuFanText);
+            sp.Children.Add(metrics1);
+
+            Grid metrics2 = new Grid();
+            metrics2.Margin = new Thickness(0, 2, 0, 0);
+            metrics2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            metrics2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _gpuVramText = MakeMetricText("VRAM — / — ГБ");
+            _gpuClockText = MakeMetricText("— МГц");
+            _gpuClockText.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(_gpuVramText, 0);
+            Grid.SetColumn(_gpuClockText, 1);
+            metrics2.Children.Add(_gpuVramText);
+            metrics2.Children.Add(_gpuClockText);
+            sp.Children.Add(metrics2);
+
+            Border chartBox = new Border();
+            chartBox.Margin = new Thickness(0, 7, 0, 0);
+            chartBox.CornerRadius = new CornerRadius(5);
+            chartBox.Background = Theme.FreezeBrush(_palette.BarTrack);
+            chartBox.Padding = new Thickness(0, 2, 0, 2);
+            _gpuChart = new SparklineGraph { Height = 36 };
+            chartBox.Child = _gpuChart;
+            sp.Children.Add(chartBox);
+
+            card.Child = sp;
+            return card;
+        }
+
+        private UIElement BuildFooter()
+        {
+            StackPanel sp = new StackPanel();
+
+            // Row 1: layout toggles + interval toggles
+            Grid r1 = new Grid();
+            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            StackPanel layoutGroup = new StackPanel { Orientation = Orientation.Horizontal };
+            _btnStacked = MakeSmallButton("2 стр.");
+            _btnStacked.Margin = new Thickness(0, 0, 3, 0);
+            _btnStacked.Click += delegate { if (LayoutChanged != null) LayoutChanged(WidgetLayoutMode.Stacked); };
+            _btnHoriz = MakeSmallButton("1 стр.");
+            _btnHoriz.Margin = new Thickness(0, 0, 3, 0);
+            _btnHoriz.Click += delegate { if (LayoutChanged != null) LayoutChanged(WidgetLayoutMode.Horizontal); };
+            _btnCompact = MakeSmallButton("Комп.");
+            _btnCompact.Click += delegate { if (LayoutChanged != null) LayoutChanged(WidgetLayoutMode.Compact); };
+            layoutGroup.Children.Add(_btnStacked);
+            layoutGroup.Children.Add(_btnHoriz);
+            layoutGroup.Children.Add(_btnCompact);
+            Grid.SetColumn(layoutGroup, 0);
+            r1.Children.Add(layoutGroup);
+
+            StackPanel ivGroup = new StackPanel { Orientation = Orientation.Horizontal };
+            _btnIv1 = MakeSmallButton("1с");
+            _btnIv1.Margin = new Thickness(0, 0, 3, 0);
+            _btnIv1.Click += delegate { if (IntervalChanged != null) IntervalChanged(1000); };
+            _btnIv2 = MakeSmallButton("2с");
+            _btnIv2.Margin = new Thickness(0, 0, 3, 0);
+            _btnIv2.Click += delegate { if (IntervalChanged != null) IntervalChanged(2000); };
+            _btnIv5 = MakeSmallButton("5с");
+            _btnIv5.Click += delegate { if (IntervalChanged != null) IntervalChanged(5000); };
+            ivGroup.Children.Add(_btnIv1);
+            ivGroup.Children.Add(_btnIv2);
+            ivGroup.Children.Add(_btnIv5);
+            Grid.SetColumn(ivGroup, 2);
+            r1.Children.Add(ivGroup);
+
+            sp.Children.Add(r1);
+
+            // Row 2: actions
+            Grid r2 = new Grid();
+            r2.Margin = new Thickness(0, 7, 0, 0);
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            _btnReset = MakeSmallButton("Сброс мин/макс");
+            _btnReset.HorizontalAlignment = HorizontalAlignment.Left;
+            _btnReset.Click += delegate { if (ResetMinMaxRequested != null) ResetMinMaxRequested(); };
+            Grid.SetColumn(_btnReset, 0);
+            r2.Children.Add(_btnReset);
+
+            _btnAutostart = MakeSmallButton("Автозапуск");
+            _btnAutostart.Margin = new Thickness(0, 0, 5, 0);
+            _btnAutostart.Click += delegate { if (ToggleAutostartRequested != null) ToggleAutostartRequested(); };
+            Grid.SetColumn(_btnAutostart, 2);
+            r2.Children.Add(_btnAutostart);
+
+            _btnExit = MakeSmallButton("Выход");
+            _btnExit.Click += delegate { if (ExitRequested != null) ExitRequested(); };
+            Grid.SetColumn(_btnExit, 3);
+            r2.Children.Add(_btnExit);
+
+            sp.Children.Add(r2);
+            return sp;
+        }
+
+        private ProgressBar BuildThinProgressBar()
+        {
+            ProgressBar pb = new ProgressBar();
+            pb.Minimum = 0;
+            pb.Maximum = 100;
+            pb.Height = 4;
+            pb.BorderThickness = new Thickness(0);
+            pb.Background = Theme.FreezeBrush(_palette.BarTrack);
+            pb.Foreground = Theme.FreezeBrush(Color.FromRgb(0x38, 0xBD, 0xF8));
+
+            // Sleek rounded bar template
+            ControlTemplate tpl = new ControlTemplate(typeof(ProgressBar));
+            FrameworkElementFactory track = new FrameworkElementFactory(typeof(Grid));
+            track.Name = "PART_Track";
+
+            FrameworkElementFactory bg = new FrameworkElementFactory(typeof(Border));
+            bg.SetValue(Border.CornerRadiusProperty, new CornerRadius(2));
+            bg.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            track.AppendChild(bg);
+
+            FrameworkElementFactory ind = new FrameworkElementFactory(typeof(Border));
+            ind.Name = "PART_Indicator";
+            ind.SetValue(Border.HorizontalAlignmentProperty, HorizontalAlignment.Left);
+            ind.SetValue(Border.CornerRadiusProperty, new CornerRadius(2));
+            ind.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Foreground") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            track.AppendChild(ind);
+
+            tpl.VisualTree = track;
+            pb.Template = tpl;
+            return pb;
+        }
+
+        private TextBlock MakeMetricText(string text)
+        {
+            TextBlock tb = new TextBlock();
+            tb.Text = text;
+            tb.FontFamily = Theme.UiFont;
+            tb.FontSize = 10.5;
+            tb.Foreground = Theme.FreezeBrush(_palette.MutedText);
+            return tb;
+        }
+
+        private Button MakeSmallButton(string text)
+        {
+            Button btn = new Button();
+            btn.Content = text;
+            btn.FontFamily = Theme.UiFont;
+            btn.FontSize = 10.5;
+            btn.Foreground = Theme.FreezeBrush(_palette.ValueText);
+            btn.Background = Theme.FreezeBrush(_palette.ButtonBg);
+            btn.BorderThickness = new Thickness(0);
+            btn.Padding = new Thickness(8, 4, 8, 4);
+            btn.Cursor = Cursors.Hand;
+
+            // Minimal clean rounded button template
+            ControlTemplate tpl = new ControlTemplate(typeof(Button));
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
+            bd.Name = "bd";
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
+            bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+
+            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            bd.AppendChild(cp);
+            tpl.VisualTree = bd;
+
+            Trigger hover = new Trigger { Property = Button.IsMouseOverProperty, Value = true };
+            hover.Setters.Add(new Setter(Border.BackgroundProperty, Theme.FreezeBrush(_palette.ButtonHoverBg), "bd"));
+            tpl.Triggers.Add(hover);
+
+            btn.Template = tpl;
+            return btn;
+        }
+
+        public void UpdateToggleHighlights()
+        {
+            WidgetLayoutMode mode = _config.GetLayoutMode();
+            _btnStacked.Background = Theme.FreezeBrush(mode == WidgetLayoutMode.Stacked ? _palette.ButtonActiveBg : _palette.ButtonBg);
+            _btnHoriz.Background = Theme.FreezeBrush(mode == WidgetLayoutMode.Horizontal ? _palette.ButtonActiveBg : _palette.ButtonBg);
+            _btnCompact.Background = Theme.FreezeBrush(mode == WidgetLayoutMode.Compact ? _palette.ButtonActiveBg : _palette.ButtonBg);
+
+            _btnIv1.Background = Theme.FreezeBrush(_config.IntervalMs == 1000 ? _palette.ButtonActiveBg : _palette.ButtonBg);
+            _btnIv2.Background = Theme.FreezeBrush(_config.IntervalMs == 2000 ? _palette.ButtonActiveBg : _palette.ButtonBg);
+            _btnIv5.Background = Theme.FreezeBrush(_config.IntervalMs == 5000 ? _palette.ButtonActiveBg : _palette.ButtonBg);
+
+            if (_btnAutostart != null)
+            {
+                _btnAutostart.Background = Theme.FreezeBrush(_autostartEnabled ? _palette.ButtonActiveBg : _palette.ButtonBg);
+                _btnAutostart.Content = _autostartEnabled ? "Автозапуск ✓" : "Автозапуск";
+            }
+        }
+
+        public void UpdateSnapshot(SensorSnapshot snap)
+        {
+            _snapshot = snap ?? new SensorSnapshot();
+
+            // Header badge
+            if (_snapshot.PawnIoReady && _snapshot.CpuTempAvailable)
+            {
+                _statusDot.Fill = Theme.FreezeBrush(Color.FromRgb(0x34, 0xD3, 0x99));
+                _statusBadgeText.Text = "PawnIO • NVML";
+            }
+            else if (_snapshot.GpuTempAvailable)
+            {
+                _statusDot.Fill = Theme.FreezeBrush(Color.FromRgb(0xFB, 0xBF, 0x24));
+                _statusBadgeText.Text = "Только GPU";
+            }
+            else
+            {
+                _statusDot.Fill = Theme.FreezeBrush(Color.FromRgb(0xF8, 0x71, 0x71));
+                _statusBadgeText.Text = "Нет датчиков";
+            }
+            if (_statusPill != null)
+            {
+                _statusPill.ToolTip = string.Format(
+                    "CPU: {0}{1}\nGPU: {2}\nПрава администратора: {3}",
+                    string.IsNullOrEmpty(_snapshot.CpuStatusText) ? "нет данных" : _snapshot.CpuStatusText,
+                    _snapshot.CpuTjMaxC > 0 ? (" (TjMax " + _snapshot.CpuTjMaxC + "°C)") : "",
+                    string.IsNullOrEmpty(_snapshot.GpuStatusText) ? "нет данных" : _snapshot.GpuStatusText,
+                    _snapshot.IsElevated ? "Да" : "Нет");
+            }
+
+            // CPU
+            Color cpuAccent = Theme.GetTempAccentColor(_snapshot.CpuTempC, _snapshot.CpuTempAvailable, _config, _isLight);
+            _cpuNameText.Text = string.IsNullOrEmpty(_snapshot.CpuName) ? "CPU" : _snapshot.CpuName;
+            _cpuTempText.Text = Theme.FormatTemp(_snapshot.CpuTempC, _snapshot.CpuTempAvailable, true);
+            _cpuTempText.Foreground = Theme.FreezeBrush(Theme.GetTempTextColor(_snapshot.CpuTempC, _snapshot.CpuTempAvailable, _config, _palette));
+            _cpuMinMaxText.Text = string.Format("мин {0}  макс {1}",
+                _snapshot.CpuMinTempC >= 0 ? (_snapshot.CpuMinTempC + "°") : "—°",
+                _snapshot.CpuMaxTempC >= 0 ? (_snapshot.CpuMaxTempC + "°") : "—°");
+
+            _cpuLoadBar.Value = Math.Max(0, Math.Min(100, _snapshot.CpuLoadPercent));
+            _cpuLoadBar.Foreground = Theme.FreezeBrush(cpuAccent);
+            _cpuLoadText.Text = string.Format("Загрузка {0:0}%", _snapshot.CpuLoadPercent);
+            _cpuPowerText.Text = _snapshot.CpuPowerW > 0.1
+                ? string.Format(CultureInfo.InvariantCulture, "{0:0.0} Вт", _snapshot.CpuPowerW)
+                : "— Вт";
+            _cpuClockText.Text = _snapshot.CpuClockGhz > 0.1
+                ? string.Format(CultureInfo.InvariantCulture, "{0:0.00} ГГц", _snapshot.CpuClockGhz)
+                : "— ГГц";
+
+            _cpuChart.Update(_snapshot.CpuTempHistory, cpuAccent, _palette.ChartGrid, _config.HistorySize);
+
+            _cpuAdminBanner.Visibility = (!_snapshot.CpuTempAvailable && _snapshot.CpuNeedsAdmin)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+            // Core grid
+            if (_snapshot.CpuCoreTempsC != null && _snapshot.CpuCoreTempsC.Length > 0 && _snapshot.CpuTempAvailable)
+            {
+                _cpuCoresHeader.Visibility = Visibility.Visible;
+                _cpuCoresGrid.Visibility = Visibility.Visible;
+                _cpuCoresGrid.Children.Clear();
+                for (int i = 0; i < _snapshot.CpuCoreTempsC.Length; i++)
+                {
+                    int ct = _snapshot.CpuCoreTempsC[i];
+                    bool ok = ct > 0;
+                    Color cc = Theme.GetTempAccentColor(ct, ok, _config, _isLight);
+                    Border cell = new Border();
+                    cell.Margin = new Thickness(i % 4 == 0 ? 0 : 2, 2, i % 4 == 3 ? 0 : 2, 2);
+                    cell.CornerRadius = new CornerRadius(4);
+                    cell.Background = Theme.FreezeBrush(_palette.BarTrack);
+                    cell.Padding = new Thickness(5, 3, 5, 3);
+                    Grid cg = new Grid();
+                    cg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    cg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    TextBlock cn = new TextBlock
+                    {
+                        Text = "C" + i,
+                        FontFamily = Theme.UiFont,
+                        FontSize = 9.5,
+                        Foreground = Theme.FreezeBrush(_palette.MutedText),
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    TextBlock cv = new TextBlock
+                    {
+                        Text = ok ? (ct + "°") : "—",
+                        FontFamily = Theme.NumFont,
+                        FontSize = 10.5,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = Theme.FreezeBrush(cc),
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    Grid.SetColumn(cn, 0);
+                    Grid.SetColumn(cv, 1);
+                    cg.Children.Add(cn);
+                    cg.Children.Add(cv);
+                    cell.Child = cg;
+                    _cpuCoresGrid.Children.Add(cell);
+                }
+            }
+            else
+            {
+                _cpuCoresHeader.Visibility = Visibility.Collapsed;
+                _cpuCoresGrid.Visibility = Visibility.Collapsed;
+            }
+
+            // GPU
+            Color gpuAccent = Theme.GetTempAccentColor(_snapshot.GpuTempC, _snapshot.GpuTempAvailable, _config, _isLight);
+            _gpuNameText.Text = string.IsNullOrEmpty(_snapshot.GpuName) ? "GPU" : _snapshot.GpuName;
+            _gpuTempText.Text = Theme.FormatTemp(_snapshot.GpuTempC, _snapshot.GpuTempAvailable, true);
+            _gpuTempText.Foreground = Theme.FreezeBrush(Theme.GetTempTextColor(_snapshot.GpuTempC, _snapshot.GpuTempAvailable, _config, _palette));
+            _gpuMinMaxText.Text = string.Format("мин {0}  макс {1}",
+                _snapshot.GpuMinTempC >= 0 ? (_snapshot.GpuMinTempC + "°") : "—°",
+                _snapshot.GpuMaxTempC >= 0 ? (_snapshot.GpuMaxTempC + "°") : "—°");
+
+            _gpuLoadBar.Value = Math.Max(0, Math.Min(100, _snapshot.GpuLoadPercent));
+            _gpuLoadBar.Foreground = Theme.FreezeBrush(gpuAccent);
+            _gpuLoadText.Text = string.Format("Загрузка {0}%", _snapshot.GpuLoadPercent);
+            _gpuPowerText.Text = _snapshot.GpuPowerW > 0.1
+                ? string.Format(CultureInfo.InvariantCulture, "{0:0} Вт", _snapshot.GpuPowerW)
+                : "— Вт";
+            _gpuFanText.Text = _snapshot.GpuFanAvailable
+                ? string.Format("Кулер {0}%", _snapshot.GpuFanPercent)
+                : "Кулер —";
+            _gpuVramText.Text = _snapshot.GpuVramTotalBytes > 0
+                ? string.Format("VRAM {0} / {1} ГБ",
+                    Theme.FormatVramGb(_snapshot.GpuVramUsedBytes),
+                    Theme.FormatVramGb(_snapshot.GpuVramTotalBytes))
+                : "VRAM —";
+            _gpuClockText.Text = _snapshot.GpuClockMhz > 0
+                ? string.Format("{0} МГц", _snapshot.GpuClockMhz)
+                : "— МГц";
+
+            _gpuChart.Update(_snapshot.GpuTempHistory, gpuAccent, _palette.ChartGrid, _config.HistorySize);
+
+            UpdateToggleHighlights();
+        }
+    }
+}
