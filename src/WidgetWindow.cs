@@ -195,18 +195,40 @@ namespace TempTray
         public Size GetDesiredDipSize()
         {
             WidgetLayoutMode mode = _config.GetLayoutMode();
+            double h = mode == WidgetLayoutMode.Horizontal ? 38 : 40;
+
+            // Measure actual pill content dynamically so no combination of mode/labels/3-digit temps ever clips!
+            // Build with worst-case width text ("100°") so width stays rock-solid without jumping.
+            double measuredW = MeasureStablePillWidth(mode, _config.ShowLabels, _config.ShowDegreeSymbol, h);
+            return new Size(measuredW, h);
+        }
+
+        private static double MeasureStablePillWidth(WidgetLayoutMode mode, bool showLabels, bool showDegree, double height)
+        {
+            AppConfig tmpCfg = new AppConfig();
+            tmpCfg.SetLayoutMode(mode);
+            tmpCfg.ShowLabels = showLabels;
+            tmpCfg.ShowDegreeSymbol = showDegree;
+
+            SensorSnapshot wideSnap = new SensorSnapshot();
+            wideSnap.CpuTempAvailable = true;
+            wideSnap.GpuTempAvailable = true;
+            wideSnap.CpuTempC = 100;
+            wideSnap.GpuTempC = 100;
+
+            Border tmpBorder = new Border();
+            tmpBorder.BorderThickness = new Thickness(1);
+            Grid tmpHost = new Grid();
+            PopulateContent(tmpHost, wideSnap, tmpCfg, Palette.Create(false));
+            tmpBorder.Child = tmpHost;
+            tmpBorder.Measure(new Size(double.PositiveInfinity, height));
+
+            double w = Math.Ceiling(tmpBorder.DesiredSize.Width) + 4;
             if (mode == WidgetLayoutMode.Horizontal)
-            {
-                double w = _config.ShowLabels ? 186 : 128;
-                return new Size(w, 38);
-            }
+                return Math.Max(showLabels ? 176 : 126, w);
             if (mode == WidgetLayoutMode.Compact)
-            {
-                return new Size(52, 40);
-            }
-            // Stacked (default) — matches Windows 11 clock height cleanly
-            double sw = _config.ShowLabels ? 90 : 58;
-            return new Size(sw, 40);
+                return Math.Max(52, w);
+            return Math.Max(showLabels ? 86 : 56, w);
         }
 
         private void UpdateSizeForMode()
@@ -403,10 +425,8 @@ namespace TempTray
         {
             Palette pal = Palette.Create(isLight);
             WidgetLayoutMode mode = cfg.GetLayoutMode();
-            double w = mode == WidgetLayoutMode.Horizontal ? (cfg.ShowLabels ? 186 : 128)
-                     : mode == WidgetLayoutMode.Compact ? 52
-                     : (cfg.ShowLabels ? 90 : 58);
             double h = mode == WidgetLayoutMode.Horizontal ? 38 : 40;
+            double w = MeasureStablePillWidth(mode, cfg.ShowLabels, cfg.ShowDegreeSymbol, h);
 
             bool isCritical =
                 (snap.CpuTempAvailable && snap.CpuTempC >= cfg.CriticalTemp) ||
@@ -452,7 +472,7 @@ namespace TempTray
 
             if (mode == WidgetLayoutMode.Horizontal)
             {
-                host.Margin = new Thickness(10, 0, 10, 0);
+                host.Margin = new Thickness(11, 0, 11, 0);
                 host.HorizontalAlignment = HorizontalAlignment.Center;
                 host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

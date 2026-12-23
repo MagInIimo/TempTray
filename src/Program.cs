@@ -241,8 +241,18 @@ namespace TempTray
             SaveTaskbarStrip(dummy, normal, cfg, Path.Combine(outDir, "widget_stacked.png"), false);
 
             cfg.SetLayoutMode(WidgetLayoutMode.Horizontal);
+            cfg.ShowLabels = true;
             SaveTaskbarStrip(dummy, normal, cfg, Path.Combine(outDir, "widget_horizontal.png"), false);
 
+            cfg.ShowLabels = false;
+            SaveTaskbarStrip(dummy, normal, cfg, Path.Combine(outDir, "widget_horizontal_nolabels.png"), false);
+            SaveTaskbarStrip(dummy, hot, cfg, Path.Combine(outDir, "widget_horizontal_nolabels_hot.png"), false);
+
+            cfg.SetLayoutMode(WidgetLayoutMode.Stacked);
+            cfg.ShowLabels = false;
+            SaveTaskbarStrip(dummy, normal, cfg, Path.Combine(outDir, "widget_stacked_nolabels.png"), false);
+
+            cfg.ShowLabels = true;
             cfg.SetLayoutMode(WidgetLayoutMode.Compact);
             SaveTaskbarStrip(dummy, normal, cfg, Path.Combine(outDir, "widget_compact.png"), false);
 
