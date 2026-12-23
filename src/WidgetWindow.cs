@@ -39,6 +39,7 @@ namespace TempTray
         public event Action ToggleFullscreenHideRequested;
         public event Action ResetMinMaxRequested;
         public event Action ToggleAutostartRequested;
+        public event Action<string> LanguageChanged;
         public event Action ElevateRequested;
         public event Action UninstallRequested;
         public event Action ExitRequested;
@@ -404,21 +405,27 @@ namespace TempTray
 
         private void UpdateTooltip()
         {
+            string loadWord = Loc.T("загрузка", "load");
+            string wattUnit = Loc.T("Вт", "W");
+            string noData = Loc.T("нет данных", "no data");
+
             string cpuStr = _snapshot.CpuTempAvailable
-                ? string.Format("CPU: {0}°C (загрузка {1:0}%{2})",
+                ? string.Format("CPU: {0}°C ({1} {2:0}%{3})",
                     _snapshot.CpuTempC,
+                    loadWord,
                     _snapshot.CpuLoadPercent,
-                    _snapshot.CpuPowerW > 0.1 ? string.Format(", {0:0.0} Вт", _snapshot.CpuPowerW) : "")
-                : string.Format("CPU: — ({0})", string.IsNullOrEmpty(_snapshot.CpuStatusText) ? "нет данных" : _snapshot.CpuStatusText);
+                    _snapshot.CpuPowerW > 0.1 ? string.Format(", {0:0.0} {1}", _snapshot.CpuPowerW, wattUnit) : "")
+                : string.Format("CPU: — ({0})", string.IsNullOrEmpty(_snapshot.CpuStatusText) ? noData : _snapshot.CpuStatusText);
 
             string gpuStr = _snapshot.GpuTempAvailable
-                ? string.Format("GPU: {0}°C (загрузка {1}%{2})",
+                ? string.Format("GPU: {0}°C ({1} {2}%{3})",
                     _snapshot.GpuTempC,
+                    loadWord,
                     _snapshot.GpuLoadPercent,
-                    _snapshot.GpuPowerW > 0.1 ? string.Format(", {0:0} Вт", _snapshot.GpuPowerW) : "")
-                : string.Format("GPU: — ({0})", string.IsNullOrEmpty(_snapshot.GpuStatusText) ? "нет данных" : _snapshot.GpuStatusText);
+                    _snapshot.GpuPowerW > 0.1 ? string.Format(", {0:0} {1}", _snapshot.GpuPowerW, wattUnit) : "")
+                : string.Format("GPU: — ({0})", string.IsNullOrEmpty(_snapshot.GpuStatusText) ? noData : _snapshot.GpuStatusText);
 
-            ToolTip = cpuStr + "\n" + gpuStr + "\nЛКМ — подробнее  •  ПКМ — настройки";
+            ToolTip = cpuStr + "\n" + gpuStr + "\n" + Loc.T("ЛКМ — подробнее  •  ПКМ — настройки", "LMB — details  •  RMB — settings");
         }
 
         public UIElement BuildVisualElementForPreview(SensorSnapshot snap, AppConfig cfg, bool isLight, bool hovered)
@@ -682,86 +689,99 @@ namespace TempTray
             menu.FontSize = 12.5;
             ApplyFluentMenuTheme(menu, _palette);
 
-            MenuItem openItem = MakeMenuItem("Открыть панель", false, false, _palette);
+            MenuItem openItem = MakeMenuItem(Loc.T("Открыть панель", "Open panel"), false, false, _palette);
             openItem.FontWeight = FontWeights.SemiBold;
             openItem.Click += delegate { if (OpenPopupRequested != null) OpenPopupRequested(); };
             menu.Items.Add(openItem);
 
             menu.Items.Add(MakeSeparator(_palette));
 
-            MenuItem viewMenu = MakeMenuItem("Вид виджета", false, false, _palette);
+            MenuItem viewMenu = MakeMenuItem(Loc.T("Вид виджета", "Layout"), false, false, _palette);
             WidgetLayoutMode curMode = _config.GetLayoutMode();
 
-            MenuItem mStacked = MakeMenuItem("Две строки", true, curMode == WidgetLayoutMode.Stacked, _palette);
+            MenuItem mStacked = MakeMenuItem(Loc.T("Две строки", "Two rows"), true, curMode == WidgetLayoutMode.Stacked, _palette);
             mStacked.Click += delegate { if (LayoutChanged != null) LayoutChanged(WidgetLayoutMode.Stacked); };
             viewMenu.Items.Add(mStacked);
 
-            MenuItem mHoriz = MakeMenuItem("В одну строку", true, curMode == WidgetLayoutMode.Horizontal, _palette);
+            MenuItem mHoriz = MakeMenuItem(Loc.T("В одну строку", "Single row"), true, curMode == WidgetLayoutMode.Horizontal, _palette);
             mHoriz.Click += delegate { if (LayoutChanged != null) LayoutChanged(WidgetLayoutMode.Horizontal); };
             viewMenu.Items.Add(mHoriz);
 
-            MenuItem mCompact = MakeMenuItem("Компактный", true, curMode == WidgetLayoutMode.Compact, _palette);
+            MenuItem mCompact = MakeMenuItem(Loc.T("Компактный", "Compact"), true, curMode == WidgetLayoutMode.Compact, _palette);
             mCompact.Click += delegate { if (LayoutChanged != null) LayoutChanged(WidgetLayoutMode.Compact); };
             viewMenu.Items.Add(mCompact);
 
             viewMenu.Items.Add(MakeSeparator(_palette));
 
-            MenuItem mLabels = MakeMenuItem("Показывать подписи (CPU/GPU)", true, _config.ShowLabels, _palette);
+            MenuItem mLabels = MakeMenuItem(Loc.T("Показывать подписи (CPU/GPU)", "Show labels (CPU/GPU)"), true, _config.ShowLabels, _palette);
             mLabels.Click += delegate { if (ToggleLabelsRequested != null) ToggleLabelsRequested(); };
             viewMenu.Items.Add(mLabels);
 
-            MenuItem mBg = MakeMenuItem("Подложка (капсула)", true, _config.UseSubtleBackground, _palette);
+            MenuItem mBg = MakeMenuItem(Loc.T("Подложка (капсула)", "Pill background"), true, _config.UseSubtleBackground, _palette);
             mBg.Click += delegate { if (ToggleBackgroundRequested != null) ToggleBackgroundRequested(); };
             viewMenu.Items.Add(mBg);
 
             menu.Items.Add(viewMenu);
 
-            MenuItem ivMenu = MakeMenuItem("Интервал обновления", false, false, _palette);
-            AddIntervalItem(ivMenu, "1 секунда", 1000);
-            AddIntervalItem(ivMenu, "2 секунды", 2000);
-            AddIntervalItem(ivMenu, "5 секунд", 5000);
+            MenuItem ivMenu = MakeMenuItem(Loc.T("Интервал обновления", "Refresh interval"), false, false, _palette);
+            AddIntervalItem(ivMenu, Loc.T("1 секунда", "1 second"), 1000);
+            AddIntervalItem(ivMenu, Loc.T("2 секунды", "2 seconds"), 2000);
+            AddIntervalItem(ivMenu, Loc.T("5 секунд", "5 seconds"), 5000);
             menu.Items.Add(ivMenu);
 
-            MenuItem posMenu = MakeMenuItem("Сдвиг от трея (" + _config.GapPx + " px)", false, false, _palette);
-            MenuItem pLeft = MakeMenuItem("Сдвинуть левее (+6 px)", false, false, _palette);
+            MenuItem posMenu = MakeMenuItem(Loc.T("Сдвиг от трея (", "Tray offset (") + _config.GapPx + " px)", false, false, _palette);
+            MenuItem pLeft = MakeMenuItem(Loc.T("Сдвинуть левее (+6 px)", "Move left (+6 px)"), false, false, _palette);
             pLeft.Click += delegate { if (GapChanged != null) GapChanged(_config.GapPx + 6); };
             posMenu.Items.Add(pLeft);
-            MenuItem pRight = MakeMenuItem("Сдвинуть правее (-6 px)", false, false, _palette);
+            MenuItem pRight = MakeMenuItem(Loc.T("Сдвинуть правее (-6 px)", "Move right (-6 px)"), false, false, _palette);
             pRight.Click += delegate { if (GapChanged != null) GapChanged(_config.GapPx - 6); };
             posMenu.Items.Add(pRight);
-            MenuItem pReset = MakeMenuItem("По умолчанию (4 px)", false, false, _palette);
+            MenuItem pReset = MakeMenuItem(Loc.T("По умолчанию (4 px)", "Default (4 px)"), false, false, _palette);
             pReset.Click += delegate { if (GapChanged != null) GapChanged(4); };
             posMenu.Items.Add(pReset);
             menu.Items.Add(posMenu);
 
-            MenuItem fsItem = MakeMenuItem("Скрывать в полноэкранном режиме", true, _config.HideInFullscreen, _palette);
+            MenuItem langMenu = MakeMenuItem(Loc.T("Язык", "Language"), false, false, _palette);
+            string curLang = (_config.Language ?? "auto").ToLowerInvariant();
+            MenuItem lAuto = MakeMenuItem(Loc.T("Авто (как в Windows)", "Auto (Windows)"), true, curLang != "ru" && curLang != "en", _palette);
+            lAuto.Click += delegate { if (LanguageChanged != null) LanguageChanged("auto"); };
+            langMenu.Items.Add(lAuto);
+            MenuItem lRu = MakeMenuItem("Русский", true, curLang == "ru", _palette);
+            lRu.Click += delegate { if (LanguageChanged != null) LanguageChanged("ru"); };
+            langMenu.Items.Add(lRu);
+            MenuItem lEn = MakeMenuItem("English", true, curLang == "en", _palette);
+            lEn.Click += delegate { if (LanguageChanged != null) LanguageChanged("en"); };
+            langMenu.Items.Add(lEn);
+            menu.Items.Add(langMenu);
+
+            MenuItem fsItem = MakeMenuItem(Loc.T("Скрывать в полноэкранном режиме", "Hide in fullscreen"), true, _config.HideInFullscreen, _palette);
             fsItem.Click += delegate { if (ToggleFullscreenHideRequested != null) ToggleFullscreenHideRequested(); };
             menu.Items.Add(fsItem);
 
             menu.Items.Add(MakeSeparator(_palette));
 
-            MenuItem resetItem = MakeMenuItem("Сбросить Мин/Макс", false, false, _palette);
+            MenuItem resetItem = MakeMenuItem(Loc.T("Сбросить Мин/Макс", "Reset Min/Max"), false, false, _palette);
             resetItem.Click += delegate { if (ResetMinMaxRequested != null) ResetMinMaxRequested(); };
             menu.Items.Add(resetItem);
 
-            MenuItem autoItem = MakeMenuItem("Автозапуск при входе", true, GetAutostartCached(), _palette);
+            MenuItem autoItem = MakeMenuItem(Loc.T("Автозапуск при входе", "Launch at startup"), true, GetAutostartCached(), _palette);
             autoItem.Click += delegate { if (ToggleAutostartRequested != null) ToggleAutostartRequested(); };
             menu.Items.Add(autoItem);
 
             if (!_snapshot.IsElevated)
             {
-                MenuItem elevItem = MakeMenuItem("Перезапустить с правами администратора", false, false, _palette);
+                MenuItem elevItem = MakeMenuItem(Loc.T("Перезапустить с правами администратора", "Restart as Administrator"), false, false, _palette);
                 elevItem.Click += delegate { if (ElevateRequested != null) ElevateRequested(); };
                 menu.Items.Add(elevItem);
             }
 
             menu.Items.Add(MakeSeparator(_palette));
 
-            MenuItem uninstallItem = MakeMenuItem("Удалить TempTray…", false, false, _palette);
+            MenuItem uninstallItem = MakeMenuItem(Loc.T("Удалить TempTray…", "Uninstall TempTray…"), false, false, _palette);
             uninstallItem.Click += delegate { if (UninstallRequested != null) UninstallRequested(); };
             menu.Items.Add(uninstallItem);
 
-            MenuItem exitItem = MakeMenuItem("Выход", false, false, _palette);
+            MenuItem exitItem = MakeMenuItem(Loc.T("Выход", "Exit"), false, false, _palette);
             exitItem.Click += delegate { if (ExitRequested != null) ExitRequested(); };
             menu.Items.Add(exitItem);
 

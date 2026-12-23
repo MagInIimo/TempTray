@@ -223,6 +223,13 @@ namespace TempTray
             UpdateToggleHighlights();
         }
 
+        public void RefreshLanguage()
+        {
+            Title = Loc.T("TempTray — Монитор температур", "TempTray — Temperature Monitor");
+            BuildUi();
+            UpdateSnapshot(_snapshot);
+        }
+
         public void SetTheme(bool isLight)
         {
             if (_isLight == isLight) return;
@@ -342,7 +349,7 @@ namespace TempTray
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             TextBlock title = new TextBlock();
-            title.Text = "Температура ПК";
+            title.Text = Loc.T("Температура ПК", "PC Temperatures");
             title.FontFamily = Theme.DisplayFont;
             title.FontSize = 14.5;
             title.FontWeight = FontWeights.SemiBold;
@@ -352,7 +359,7 @@ namespace TempTray
             header.Children.Add(title);
 
             Button supportBtn = MakeSmallButton("♥");
-            supportBtn.ToolTip = "Поддержать проект";
+            supportBtn.ToolTip = Loc.T("Поддержать проект", "Support project");
             supportBtn.Foreground = Theme.FreezeBrush(Color.FromRgb(0xF4, 0x72, 0xB6));
             supportBtn.Padding = new Thickness(7, 2, 7, 2);
             supportBtn.Margin = new Thickness(0, 0, 6, 0);
@@ -436,7 +443,7 @@ namespace TempTray
             StackPanel nameStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             TextBlock cpuTag = new TextBlock
             {
-                Text = "ПРОЦЕССОР",
+                Text = Loc.T("ПРОЦЕССОР", "PROCESSOR"),
                 FontFamily = Theme.UiFont,
                 FontSize = 9.5,
                 FontWeight = FontWeights.SemiBold,
@@ -494,7 +501,7 @@ namespace TempTray
             bannerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             TextBlock bannerTxt = new TextBlock
             {
-                Text = "Для точной температуры CPU нужны права администратора (PawnIO).",
+                Text = Loc.T("Для точной температуры CPU нужны права администратора (PawnIO).", "Administrator rights are required for CPU temperature (PawnIO)."),
                 FontFamily = Theme.UiFont,
                 FontSize = 10.5,
                 TextWrapping = TextWrapping.Wrap,
@@ -503,7 +510,7 @@ namespace TempTray
             };
             Grid.SetColumn(bannerTxt, 0);
             bannerGrid.Children.Add(bannerTxt);
-            Button elevBtn = MakeSmallButton("Включить");
+            Button elevBtn = MakeSmallButton(Loc.T("Включить", "Enable"));
             elevBtn.Margin = new Thickness(8, 0, 0, 0);
             elevBtn.VerticalAlignment = VerticalAlignment.Center;
             elevBtn.Click += delegate { if (ElevateRequested != null) ElevateRequested(); };
@@ -586,7 +593,7 @@ namespace TempTray
             StackPanel nameStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             TextBlock gpuTag = new TextBlock
             {
-                Text = "ВИДЕОКАРТА",
+                Text = Loc.T("ВИДЕОКАРТА", "GRAPHICS"),
                 FontFamily = Theme.UiFont,
                 FontSize = 9.5,
                 FontWeight = FontWeights.SemiBold,
@@ -688,13 +695,13 @@ namespace TempTray
             r1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             StackPanel layoutGroup = new StackPanel { Orientation = Orientation.Horizontal };
-            _btnStacked = MakeSmallButton("2 стр.");
+            _btnStacked = MakeSmallButton(Loc.T("2 стр.", "2 rows"));
             _btnStacked.Margin = new Thickness(0, 0, 3, 0);
             _btnStacked.Click += delegate { if (LayoutChanged != null) LayoutChanged(WidgetLayoutMode.Stacked); };
-            _btnHoriz = MakeSmallButton("1 стр.");
+            _btnHoriz = MakeSmallButton(Loc.T("1 стр.", "1 row"));
             _btnHoriz.Margin = new Thickness(0, 0, 3, 0);
             _btnHoriz.Click += delegate { if (LayoutChanged != null) LayoutChanged(WidgetLayoutMode.Horizontal); };
-            _btnCompact = MakeSmallButton("Комп.");
+            _btnCompact = MakeSmallButton(Loc.T("Комп.", "Mini"));
             _btnCompact.Click += delegate { if (LayoutChanged != null) LayoutChanged(WidgetLayoutMode.Compact); };
             layoutGroup.Children.Add(_btnStacked);
             layoutGroup.Children.Add(_btnHoriz);
@@ -702,14 +709,15 @@ namespace TempTray
             Grid.SetColumn(layoutGroup, 0);
             r1.Children.Add(layoutGroup);
 
+            string sUnit = Loc.T("с", "s");
             StackPanel ivGroup = new StackPanel { Orientation = Orientation.Horizontal };
-            _btnIv1 = MakeSmallButton("1с");
+            _btnIv1 = MakeSmallButton("1" + sUnit);
             _btnIv1.Margin = new Thickness(0, 0, 3, 0);
             _btnIv1.Click += delegate { if (IntervalChanged != null) IntervalChanged(1000); };
-            _btnIv2 = MakeSmallButton("2с");
+            _btnIv2 = MakeSmallButton("2" + sUnit);
             _btnIv2.Margin = new Thickness(0, 0, 3, 0);
             _btnIv2.Click += delegate { if (IntervalChanged != null) IntervalChanged(2000); };
-            _btnIv5 = MakeSmallButton("5с");
+            _btnIv5 = MakeSmallButton("5" + sUnit);
             _btnIv5.Click += delegate { if (IntervalChanged != null) IntervalChanged(5000); };
             ivGroup.Children.Add(_btnIv1);
             ivGroup.Children.Add(_btnIv2);
@@ -727,19 +735,19 @@ namespace TempTray
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            _btnReset = MakeSmallButton("Сброс мин/макс");
+            _btnReset = MakeSmallButton(Loc.T("Сброс мин/макс", "Reset min/max"));
             _btnReset.HorizontalAlignment = HorizontalAlignment.Left;
             _btnReset.Click += delegate { if (ResetMinMaxRequested != null) ResetMinMaxRequested(); };
             Grid.SetColumn(_btnReset, 0);
             r2.Children.Add(_btnReset);
 
-            _btnAutostart = MakeSmallButton("Автозапуск");
+            _btnAutostart = MakeSmallButton(Loc.T("Автозапуск", "Autostart"));
             _btnAutostart.Margin = new Thickness(0, 0, 5, 0);
             _btnAutostart.Click += delegate { if (ToggleAutostartRequested != null) ToggleAutostartRequested(); };
             Grid.SetColumn(_btnAutostart, 2);
             r2.Children.Add(_btnAutostart);
 
-            _btnExit = MakeSmallButton("Выход");
+            _btnExit = MakeSmallButton(Loc.T("Выход", "Exit"));
             _btnExit.Click += delegate { if (ExitRequested != null) ExitRequested(); };
             Grid.SetColumn(_btnExit, 3);
             r2.Children.Add(_btnExit);
@@ -838,7 +846,8 @@ namespace TempTray
             if (_btnAutostart != null)
             {
                 _btnAutostart.Background = Theme.FreezeBrush(_autostartEnabled ? _palette.ButtonActiveBg : _palette.ButtonBg);
-                _btnAutostart.Content = _autostartEnabled ? "Автозапуск ✓" : "Автозапуск";
+                string autoLbl = Loc.T("Автозапуск", "Autostart");
+                _btnAutostart.Content = _autostartEnabled ? (autoLbl + " ✓") : autoLbl;
             }
         }
 
@@ -850,46 +859,58 @@ namespace TempTray
             if (_snapshot.PawnIoReady && _snapshot.CpuTempAvailable)
             {
                 _statusDot.Fill = Theme.FreezeBrush(Color.FromRgb(0x34, 0xD3, 0x99));
-                _statusBadgeText.Text = "PawnIO • NVML";
+                _statusBadgeText.Text = "PawnIO • Live";
             }
             else if (_snapshot.GpuTempAvailable)
             {
                 _statusDot.Fill = Theme.FreezeBrush(Color.FromRgb(0xFB, 0xBF, 0x24));
-                _statusBadgeText.Text = "Только GPU";
+                _statusBadgeText.Text = Loc.T("Только GPU", "GPU only");
             }
             else
             {
                 _statusDot.Fill = Theme.FreezeBrush(Color.FromRgb(0xF8, 0x71, 0x71));
-                _statusBadgeText.Text = "Нет датчиков";
+                _statusBadgeText.Text = Loc.T("Нет датчиков", "No sensors");
             }
             if (_statusPill != null)
             {
                 _statusPill.ToolTip = string.Format(
-                    "CPU: {0}{1}\nGPU: {2}\nПрава администратора: {3}",
-                    string.IsNullOrEmpty(_snapshot.CpuStatusText) ? "нет данных" : _snapshot.CpuStatusText,
+                    "CPU: {0}{1}\nGPU: {2}\n{3}: {4}",
+                    string.IsNullOrEmpty(_snapshot.CpuStatusText) ? Loc.T("нет данных", "no data") : _snapshot.CpuStatusText,
                     _snapshot.CpuTjMaxC > 0 ? (" (TjMax " + _snapshot.CpuTjMaxC + "°C)") : "",
-                    string.IsNullOrEmpty(_snapshot.GpuStatusText) ? "нет данных" : _snapshot.GpuStatusText,
-                    _snapshot.IsElevated ? "Да" : "Нет");
+                    string.IsNullOrEmpty(_snapshot.GpuStatusText) ? Loc.T("нет данных", "no data") : _snapshot.GpuStatusText,
+                    Loc.T("Права администратора", "Administrator"),
+                    _snapshot.IsElevated ? Loc.T("Да", "Yes") : Loc.T("Нет", "No"));
             }
 
             // CPU
+            string minLbl = Loc.T("мин", "min");
+            string maxLbl = Loc.T("макс", "max");
+            string loadLbl = Loc.T("Загрузка", "Load");
+            string wattLbl = Loc.T("Вт", "W");
+            string ghzLbl = Loc.T("ГГц", "GHz");
+            string mhzLbl = Loc.T("МГц", "MHz");
+            string gbLbl = Loc.T("ГБ", "GB");
+            string fanLbl = Loc.T("Кулер", "Fan");
+
             Color cpuAccent = Theme.GetTempAccentColor(_snapshot.CpuTempC, _snapshot.CpuTempAvailable, _config, _isLight);
             _cpuNameText.Text = string.IsNullOrEmpty(_snapshot.CpuName) ? "CPU" : _snapshot.CpuName;
             _cpuTempText.Text = Theme.FormatTemp(_snapshot.CpuTempC, _snapshot.CpuTempAvailable, true);
             _cpuTempText.Foreground = Theme.FreezeBrush(Theme.GetTempTextColor(_snapshot.CpuTempC, _snapshot.CpuTempAvailable, _config, _palette));
-            _cpuMinMaxText.Text = string.Format("мин {0}  макс {1}",
+            _cpuMinMaxText.Text = string.Format("{0} {1}  {2} {3}",
+                minLbl,
                 _snapshot.CpuMinTempC >= 0 ? (_snapshot.CpuMinTempC + "°") : "—°",
+                maxLbl,
                 _snapshot.CpuMaxTempC >= 0 ? (_snapshot.CpuMaxTempC + "°") : "—°");
 
             _cpuLoadBar.Value = Math.Max(0, Math.Min(100, _snapshot.CpuLoadPercent));
             _cpuLoadBar.Foreground = Theme.FreezeBrush(cpuAccent);
-            _cpuLoadText.Text = string.Format("Загрузка {0:0}%", _snapshot.CpuLoadPercent);
+            _cpuLoadText.Text = string.Format("{0} {1:0}%", loadLbl, _snapshot.CpuLoadPercent);
             _cpuPowerText.Text = _snapshot.CpuPowerW > 0.1
-                ? string.Format(CultureInfo.InvariantCulture, "{0:0.0} Вт", _snapshot.CpuPowerW)
-                : "— Вт";
+                ? string.Format(CultureInfo.InvariantCulture, "{0:0.0} {1}", _snapshot.CpuPowerW, wattLbl)
+                : ("— " + wattLbl);
             _cpuClockText.Text = _snapshot.CpuClockGhz > 0.1
-                ? string.Format(CultureInfo.InvariantCulture, "{0:0.00} ГГц", _snapshot.CpuClockGhz)
-                : "— ГГц";
+                ? string.Format(CultureInfo.InvariantCulture, "{0:0.00} {1}", _snapshot.CpuClockGhz, ghzLbl)
+                : ("— " + ghzLbl);
 
             _cpuChart.Update(_snapshot.CpuTempHistory, cpuAccent, _palette.ChartGrid, _config.HistorySize);
 
@@ -902,7 +923,7 @@ namespace TempTray
             {
                 int count = _snapshot.CpuCoreTempsC.Length;
                 int cols = Math.Min(4, count);
-                _cpuCoresHeader.Text = _snapshot.IsAmdCpu ? "ПО ЧИПЛЕТАМ (CCD)" : "ПО ЯДРАМ";
+                _cpuCoresHeader.Text = _snapshot.IsAmdCpu ? Loc.T("ПО ЧИПЛЕТАМ (CCD)", "CHIPLETS (CCD)") : Loc.T("ПО ЯДРАМ", "CORES");
                 _cpuCoresHeader.Visibility = Visibility.Visible;
                 _cpuCoresGrid.Columns = cols;
                 _cpuCoresGrid.Visibility = Visibility.Visible;
@@ -956,27 +977,30 @@ namespace TempTray
             _gpuNameText.Text = string.IsNullOrEmpty(_snapshot.GpuName) ? "GPU" : _snapshot.GpuName;
             _gpuTempText.Text = Theme.FormatTemp(_snapshot.GpuTempC, _snapshot.GpuTempAvailable, true);
             _gpuTempText.Foreground = Theme.FreezeBrush(Theme.GetTempTextColor(_snapshot.GpuTempC, _snapshot.GpuTempAvailable, _config, _palette));
-            _gpuMinMaxText.Text = string.Format("мин {0}  макс {1}",
+            _gpuMinMaxText.Text = string.Format("{0} {1}  {2} {3}",
+                minLbl,
                 _snapshot.GpuMinTempC >= 0 ? (_snapshot.GpuMinTempC + "°") : "—°",
+                maxLbl,
                 _snapshot.GpuMaxTempC >= 0 ? (_snapshot.GpuMaxTempC + "°") : "—°");
 
             _gpuLoadBar.Value = Math.Max(0, Math.Min(100, _snapshot.GpuLoadPercent));
             _gpuLoadBar.Foreground = Theme.FreezeBrush(gpuAccent);
-            _gpuLoadText.Text = string.Format("Загрузка {0}%", _snapshot.GpuLoadPercent);
+            _gpuLoadText.Text = string.Format("{0} {1}%", loadLbl, _snapshot.GpuLoadPercent);
             _gpuPowerText.Text = _snapshot.GpuPowerW > 0.1
-                ? string.Format(CultureInfo.InvariantCulture, "{0:0} Вт", _snapshot.GpuPowerW)
-                : "— Вт";
+                ? string.Format(CultureInfo.InvariantCulture, "{0:0} {1}", _snapshot.GpuPowerW, wattLbl)
+                : ("— " + wattLbl);
             _gpuFanText.Text = _snapshot.GpuFanAvailable
-                ? string.Format("Кулер {0}%", _snapshot.GpuFanPercent)
-                : "Кулер —";
+                ? string.Format("{0} {1}%", fanLbl, _snapshot.GpuFanPercent)
+                : (fanLbl + " —");
             _gpuVramText.Text = _snapshot.GpuVramTotalBytes > 0
-                ? string.Format("VRAM {0} / {1} ГБ",
+                ? string.Format("VRAM {0} / {1} {2}",
                     Theme.FormatVramGb(_snapshot.GpuVramUsedBytes),
-                    Theme.FormatVramGb(_snapshot.GpuVramTotalBytes))
+                    Theme.FormatVramGb(_snapshot.GpuVramTotalBytes),
+                    gbLbl)
                 : "VRAM —";
             _gpuClockText.Text = _snapshot.GpuClockMhz > 0
-                ? string.Format("{0} МГц", _snapshot.GpuClockMhz)
-                : "— МГц";
+                ? string.Format("{0} {1}", _snapshot.GpuClockMhz, mhzLbl)
+                : ("— " + mhzLbl);
 
             _gpuChart.Update(_snapshot.GpuTempHistory, gpuAccent, _palette.ChartGrid, _config.HistorySize);
 
@@ -1049,7 +1073,7 @@ namespace TempTray
                 VerticalAlignment = VerticalAlignment.Center
             };
             title.Inlines.Add(new System.Windows.Documents.Run("♥  ") { Foreground = Theme.FreezeBrush(Color.FromRgb(0xF4, 0x72, 0xB6)) });
-            title.Inlines.Add(new System.Windows.Documents.Run("Поддержать проект"));
+            title.Inlines.Add(new System.Windows.Documents.Run(Loc.T("Поддержать проект", "Support project")));
             Grid.SetColumn(title, 0);
             hdr.Children.Add(title);
 
@@ -1062,7 +1086,7 @@ namespace TempTray
 
             TextBlock sub = new TextBlock
             {
-                Text = "Если TempTray оказался полезен — спасибо за поддержку разработки!",
+                Text = Loc.T("Если TempTray оказался полезен — спасибо за поддержку разработки!", "If you find TempTray useful, thanks for supporting development!"),
                 FontFamily = Theme.UiFont,
                 FontSize = 11.3,
                 TextWrapping = TextWrapping.Wrap,
@@ -1181,7 +1205,7 @@ namespace TempTray
                 Grid.SetColumn(addrText, 1);
                 g.Children.Add(addrText);
 
-                Button copyBtn = MakeWalletCopyButton("Копировать", pal, true);
+                Button copyBtn = MakeWalletCopyButton(Loc.T("Копировать", "Copy"), pal, true);
                 copyBtn.FontSize = 10.0;
                 copyBtn.Padding = new Thickness(8, 3.5, 8, 3.5);
                 copyBtn.VerticalAlignment = VerticalAlignment.Center;
@@ -1190,13 +1214,13 @@ namespace TempTray
                     try
                     {
                         Clipboard.SetText(addr);
-                        copyBtn.Content = "Готово ✓";
+                        copyBtn.Content = Loc.T("Готово ✓", "Copied ✓");
                         System.Windows.Threading.DispatcherTimer t = new System.Windows.Threading.DispatcherTimer();
                         t.Interval = TimeSpan.FromSeconds(1.5);
                         t.Tick += delegate
                         {
                             t.Stop();
-                            copyBtn.Content = "Копировать";
+                            copyBtn.Content = Loc.T("Копировать", "Copy");
                         };
                         t.Start();
                     }

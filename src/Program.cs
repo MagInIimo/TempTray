@@ -274,12 +274,19 @@ namespace TempTray
             cfg.SetLayoutMode(WidgetLayoutMode.Stacked);
             SaveTaskbarStrip(dummy, hot, cfg, Path.Combine(outDir, "widget_hot.png"), false);
 
-            // Popup dark preview
+            // Popup dark preview (RU + EN)
+            Loc.SetLanguage("ru");
             PopupWindow pop = new PopupWindow(cfg);
             UIElement popEl = pop.BuildPreviewElement(normal, cfg, false);
             SaveElementPng(popEl, 368, 490, Path.Combine(outDir, "popup_dark.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
 
+            Loc.SetLanguage("en");
+            PopupWindow popEn = new PopupWindow(cfg);
+            UIElement popEnEl = popEn.BuildPreviewElement(normal, cfg, false);
+            SaveElementPng(popEnEl, 368, 490, Path.Combine(outDir, "popup_en.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
+
             // Popup non-admin preview
+            Loc.SetLanguage("ru");
             SensorSnapshot noAdmin = new SensorSnapshot
             {
                 CpuName = "Intel Core i7-9700F",
@@ -307,50 +314,27 @@ namespace TempTray
             UIElement supportEl = PopupWindow.BuildSupportDialogContent(false, null);
             SaveElementPng(supportEl, 486, 520, Path.Combine(outDir, "support_dialog.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
 
+            Loc.SetLanguage("en");
+            UIElement supportEnEl = PopupWindow.BuildSupportDialogContent(false, null);
+            SaveElementPng(supportEnEl, 486, 520, Path.Combine(outDir, "support_dialog_en.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
+
             return 0;
         }
 
         private static void SaveTaskbarStrip(WidgetWindow w, SensorSnapshot snap, AppConfig cfg, string path, bool isLight)
         {
+            // Clean minimal taskbar pill showcase (no mock tray clock or language indicator)
             Grid strip = new Grid();
-            strip.Width = 420;
+            strip.Width = 280;
             strip.Height = 48;
             strip.Background = Theme.FreezeBrush(isLight ? Color.FromRgb(0xEC, 0xEE, 0xF2) : Color.FromRgb(0x18, 0x18, 0x1B));
 
-            StackPanel rightRow = new StackPanel();
-            rightRow.Orientation = Orientation.Horizontal;
-            rightRow.HorizontalAlignment = HorizontalAlignment.Right;
-            rightRow.VerticalAlignment = VerticalAlignment.Center;
-            rightRow.Margin = new Thickness(0, 0, 12, 0);
-
             FrameworkElement widgetEl = (FrameworkElement)w.BuildVisualElementForPreview(snap, cfg, isLight, false);
-            widgetEl.Margin = new Thickness(0, 0, 6, 0);
-            rightRow.Children.Add(widgetEl);
+            widgetEl.HorizontalAlignment = HorizontalAlignment.Center;
+            widgetEl.VerticalAlignment = VerticalAlignment.Center;
+            strip.Children.Add(widgetEl);
 
-            // Simulated tray icons: ^, РУС, clock
-            rightRow.Children.Add(MakeMockTrayText("^", isLight, 13, 28));
-            rightRow.Children.Add(MakeMockTrayText("РУС", isLight, 11.5, 42));
-            StackPanel clock = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
-            clock.Children.Add(new TextBlock
-            {
-                Text = "19:22",
-                FontFamily = Theme.UiFont,
-                FontSize = 11.5,
-                Foreground = Theme.FreezeBrush(isLight ? Colors.Black : Colors.White),
-                HorizontalAlignment = HorizontalAlignment.Right
-            });
-            clock.Children.Add(new TextBlock
-            {
-                Text = "23.12.2026",
-                FontFamily = Theme.UiFont,
-                FontSize = 11.5,
-                Foreground = Theme.FreezeBrush(isLight ? Colors.Black : Colors.White),
-                HorizontalAlignment = HorizontalAlignment.Right
-            });
-            rightRow.Children.Add(clock);
-
-            strip.Children.Add(rightRow);
-            SaveElementPng(strip, 420, 48, path, isLight ? Color.FromRgb(0xEC, 0xEE, 0xF2) : Color.FromRgb(0x18, 0x18, 0x1B), 2.0);
+            SaveElementPng(strip, 280, 48, path, isLight ? Color.FromRgb(0xEC, 0xEE, 0xF2) : Color.FromRgb(0x18, 0x18, 0x1B), 2.0);
         }
 
         private static UIElement MakeMockTrayText(string txt, bool isLight, double fontSize, double width)
@@ -434,6 +418,7 @@ namespace TempTray
             };
 
             _config = AppConfig.Load();
+            Loc.SetLanguage(_config.Language);
             _monitor = new HardwareMonitor(_config.HistorySize);
 
             _widget = new WidgetWindow(_config);
@@ -515,6 +500,24 @@ namespace TempTray
             };
             _widget.ResetMinMaxRequested += ResetMinMax;
             _widget.ToggleAutostartRequested += ToggleAutostart;
+            _widget.LanguageChanged += delegate(string lang)
+            {
+                _config.Language = lang;
+                _config.Save();
+                Loc.SetLanguage(lang);
+                _widget.ApplyConfigChanges();
+                if (_latestSnap != null) _widget.UpdateSnapshot(_latestSnap);
+                _popup.RefreshLanguage();
+                if (_popup.IsVisible)
+                {
+                    IntPtr tbHwnd;
+                    TaskbarInterop.RECT tbRect, trayRect;
+                    double scale = TaskbarInterop.TryGetTaskbarAnchors(out tbHwnd, out tbRect, out trayRect)
+                        ? TaskbarInterop.GetTaskbarDpiScale(tbHwnd) : 1.0;
+                    Rect widgetDip = new Rect(_lastLeft / scale, _lastTop / scale, _lastW / scale, _lastH / scale);
+                    _popup.UpdateAnchorIfVisible(widgetDip, SystemParameters.WorkArea);
+                }
+            };
             _widget.ElevateRequested += RunElevatedSetupOrRelaunch;
             _widget.UninstallRequested += delegate
             {

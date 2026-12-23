@@ -25,6 +25,7 @@ namespace TempTray
         public int CriticalTemp { get; set; }
         public bool UseSubtleBackground { get; set; }
         public int HistorySize { get; set; }
+        public string Language { get; set; }
 
         public AppConfig()
         {
@@ -39,6 +40,7 @@ namespace TempTray
             CriticalTemp = 90;
             UseSubtleBackground = true;
             HistorySize = 60;
+            Language = "auto";
         }
 
         public WidgetLayoutMode GetLayoutMode()
@@ -113,6 +115,8 @@ namespace TempTray
                     if (hs > 180) hs = 180;
                     cfg.HistorySize = hs;
                 }
+                if (dict.ContainsKey("Language") && dict["Language"] != null)
+                    cfg.Language = Convert.ToString(dict["Language"]);
             }
             catch
             {
@@ -142,6 +146,7 @@ namespace TempTray
                 dict["CriticalTemp"] = CriticalTemp;
                 dict["UseSubtleBackground"] = UseSubtleBackground;
                 dict["HistorySize"] = HistorySize;
+                dict["Language"] = Language;
 
                 string raw = ser.Serialize(dict);
                 File.WriteAllText(path, PrettyPrintJson(raw));

@@ -1,82 +1,85 @@
+<p align="center">
+  <b>English</b> | <a href="README.ru.md">Русский</a> | <a href="README.es.md">Español</a> | <a href="README.pt-BR.md">Português (Brasil)</a>
+</p>
+
 # TempTray
 
-Лёгкий нативный виджет температуры **CPU** и **GPU** для панели задач **Windows 10 / 11** в стиле Fluent Design.
+Lightweight native **CPU** and **GPU** temperature monitor widget for the **Windows 10 / 11** taskbar, styled to match Fluent Design.
 
-![TempTray в панели задач (две строки)](docs/widget_stacked.png)
+![TempTray pill (two rows)](docs/widget_stacked.png)
 
-![TempTray в панели задач (в одну строку)](docs/widget_horizontal.png)
+![TempTray pill (single row)](docs/widget_horizontal.png)
 
-![Панель подробностей TempTray](docs/popup_dark.png)
+![TempTray pill (two rows with icons)](docs/widget_stacked_nolabels.png)
 
-## Возможности
+![TempTray details panel (English)](docs/popup_en.png)
 
-- **Точные аппаратные датчики** (без «фейковых» ACPI-значений):
-  - **Процессоры Intel Core:** температура `Package` и каждого физического ядра через **PawnIO** + встроенный `IntelMSR.bin` (Intel DTS), плюс загрузка, мощность (RAPL, Вт) и частота.
-  - **Процессоры AMD Ryzen (Zen 1–5):** температура `Tdie` (с корректным `Tctl`-офсетом) и чиплетов `CCD` через **PawnIO** + встроенный `AMDFamily17.bin` (SMN/MSR), плюс загрузка, мощность (RAPL, Вт) и частота.
-  - **Старые процессоры AMD (FX / Phenom / Athlon / A-series, Family 10h–16h):** через **PawnIO** + встроенный `AMDFamily10.bin`.
-  - **Видеокарты NVIDIA:** напрямую через `nvml.dll` — температура, загрузка, VRAM, мощность, обороты кулера и частота GPU.
-  - **Видеокарты AMD Radeon (RX 400–9000, Vega, R9, HD 7000, APU):** напрямую через `atiadlxx.dll` (ADL2 PMLog + fallback Overdrive5).
-  - **Видеокарты Intel Arc / Iris Xe / UHD:** напрямую через `ControlLib.dll` (Intel IGCL).
-  - На системах с двумя GPU (iGPU + дискретная) автоматически выбирается дискретная видеокарта.
-- **3 режима отображения** (переключаются по ЛКМ или ПКМ):
-  - *Две строки* — компактная капсула высотой со штатные часы Windows 11.
-  - *В одну строку* — векторные иконки CPU и GPU рядом (с подписями или без).
-  - *Компактный* — только цветовые индикаторы и градусы.
-- **Умное поведение:**
-  - Автоматически прижимается к левому краю системного трея (`^`) и подстраивается при появлении/исчезновении значков, смене темы Windows (тёмная/светлая), масштаба DPI и перезапуске `explorer.exe`.
-  - Динамический расчёт ширины — ничего не обрезается ни в одном режиме (даже при `100°` и скрытых подписях).
-  - Автоматически скрывается в полноэкранных играх и видео.
-  - Всплывающая карточка по **ЛКМ** с графиками (sparkline), мин/макс за сессию, температурами всех ядер и быстрыми настройками.
-  - Тёмное контекстное меню по **ПКМ**, мгновенно закрывается при клике мимо, `Alt+Tab` или `Esc`.
-  - **Автозапуск без окна UAC** через Планировщик заданий (`RunLevel: Highest`), чтобы сразу получать реальную температуру CPU при входе в систему.
-- **Миниатюрный размер:** ~175 КБ один `.exe`, работает на встроенном в Windows `.NET Framework 4.8`, без сторонних SDK и NuGet-пакетов.
+## Features
 
-## Требования
+- **Real hardware sensors** (no fake ACPI dummy readings):
+  - **Intel Core CPUs:** Package and per-core temperatures via **PawnIO** + embedded `IntelMSR.bin` (Intel DTS), plus load, power (RAPL, W), and clock.
+  - **AMD Ryzen (Zen 1–5, Family 17h–1Ah):** `Tdie` (with proper `Tctl` offset) and `CCD` chiplet temps via **PawnIO** + embedded `AMDFamily17.bin`, plus load, power (RAPL, W), and clock.
+  - **Older AMD CPUs (FX / Phenom / Athlon / A-series, Family 10h–16h):** via **PawnIO** + embedded `AMDFamily10.bin`.
+  - **NVIDIA GPUs:** via `nvml.dll` — temp, load, VRAM, power, fan speed, and clock.
+  - **AMD Radeon GPUs (RX 400–9000, Vega, R9, HD 7000, APUs):** via `atiadlxx.dll` (ADL2 PMLog + Overdrive5 fallback).
+  - **Intel Arc / Iris Xe / UHD GPUs:** via `ControlLib.dll` (Intel IGCL).
+  - Automatically prefers the discrete GPU on multi-GPU systems.
+- **3 distinct taskbar layouts** (toggle via LMB or RMB):
+  - *Two rows* — classic labels (`CPU`/`GPU`) or crisp CPU & RTX-style GPU icons when labels are hidden.
+  - *Single row* — horizontal pill with crisp vector icons (with or without labels).
+  - *Compact (Mini)* — ultra-narrow color bars + temperatures.
+- **Smart Windows 11 behavior:**
+  - Docks cleanly to the left of the system tray chevron (`^`) and adapts to tray changes, Light/Dark theme, DPI scaling, and `explorer.exe` restarts.
+  - Dynamic width measurement — zero clipping even at `100°`.
+  - Automatically hides in fullscreen games and videos.
+  - Fluent details popup (LMB) with live sparklines, session min/max, per-core / CCD temps, and quick toggles.
+  - Dark/light Fluent context menu (RMB) that closes immediately on outside click, `Alt+Tab`, or `Esc`.
+  - **Silent startup without UAC prompts** via Task Scheduler (`RunLevel: Highest`).
+- **Languages:** The app supports **English** and **Russian** (auto-detected from Windows, switchable live via RMB → *Language*).
+- **Tiny single file:** ~240 KB standalone `.exe`, runs on built-in `.NET Framework 4.8`, zero external dependencies.
+
+## Requirements
 
 - Windows 10 / 11 (64-bit)
-- **Любой современный процессор Intel или AMD** + драйвер [PawnIO](https://pawnio.eu/) (установщик предложит поставить его через `winget` или официальный релиз)
-- **Видеокарта NVIDIA, AMD Radeon или Intel Arc / Iris Xe / UHD** (работает через стандартный драйвер видеокарты)
+- **Intel or AMD CPU** + [PawnIO](https://pawnio.eu/) driver (the installer can install it via `winget` or the official release)
+- **NVIDIA, AMD Radeon, or Intel Arc / Iris Xe / UHD GPU** (uses the standard vendor driver)
 
-## Установка (1 файл)
+## Installation (1 file)
 
-1. Скачайте **`TempTray.exe`** из раздела [Releases](https://github.com/MagInIimo/TempTray/releases/latest).
-2. Запустите **`TempTray.exe`**, подтвердите окно **UAC** и нажмите **«Установить»** (программа установится в `C:\Program Files\TempTray\`, добавит ярлык в меню **«Пуск»** и запись в **«Установленные приложения»**, настроит автозапуск и при необходимости официальный драйвер **PawnIO**).
-3. Готово — файл из **«Загрузок»** можно смело удалить, виджет останется в системе и будет запускаться сам.
+1. Download **`TempTray.exe`** from [Releases](https://github.com/MagInIimo/TempTray/releases/latest).
+2. Run **`TempTray.exe`**, confirm **UAC**, and click **Install**.
+   - Installs to `C:\Program Files\TempTray\`.
+   - Adds a **Start Menu** shortcut and a **Windows Settings → Apps → Installed apps** entry.
+   - Configures silent startup (Task Scheduler) and optionally installs the official **PawnIO** driver.
+3. Done — you can safely delete the downloaded file from `Downloads`.
 
-## Если Windows Defender / SmartScreen предупредил
+## Windows Defender / SmartScreen note
 
-Сборка бесплатная и не подписана дорогим коммерческим сертификатом (Authenticode), а при установке программа добавляет задачу автозапуска с правами администратора и работает с драйвером чтения температур **PawnIO** — поэтому Защитник Windows иногда выдаёт ложное срабатывание *«Подозрительное поведение»*.
+Because this free open-source build is not yet signed with a commercial Authenticode certificate and reads low-level hardware sensors via **PawnIO** (with administrator elevation), Windows Defender or SmartScreen may occasionally show a false positive.
 
-Как убедиться в безопасности:
-- Весь исходный код полностью открыт в папке [`src/`](src/).
-- Можно сверить контрольную сумму `SHA-256` из релиза.
-- Можно собрать **`TempTray.exe`** самостоятельно одной командой из исходников (см. ниже).
-- Если доверяете файлу — в *Безопасность Windows → Защита от вирусов и угроз → Журнал защиты* можно восстановить его из карантина или добавить `C:\Program Files\TempTray` в исключения.
+You can verify safety anytime:
+- All source code is open in [`src/`](src/).
+- Reproducible cloud builds run in [GitHub Actions](.github/workflows/build.yml) with published `SHA-256` checksums.
+- You can build it yourself locally in one command (see below).
 
-## Удаление
+## Uninstall
 
-Нажмите **ПКМ по виджету → «Удалить TempTray…»**, либо через **Параметры Windows → Приложения → Установленные приложения → TempTray** (или `Uninstall.ps1`).
+Right-click the widget → **Uninstall TempTray…**, or use **Windows Settings → Apps → Installed apps → TempTray** (or `Uninstall.ps1`).
 
-## Сборка из исходников
+## Build from source
 
-Нужен только встроенный в Windows `csc.exe` (`.NET Framework 4.x`, 64-bit):
+Only built-in Windows `csc.exe` (`.NET Framework 4.x`, 64-bit) is required:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Готовый `TempTray.exe` появится в папке `dist\`.
+## Support the project
 
-## Настройки
-
-Сохраняются в `%APPDATA%\TempTray\config.json` (вид, интервал `1/2/5 с`, отступ от трея, скрытие в fullscreen, подписи `CPU/GPU`, капсула, пороги цветов).
-
-## Поддержать проект
-
-Если **TempTray** оказался полезным — поддержать разработку можно на любой из кошельков:
+If you find **TempTray** useful, you can support development via any of the wallets below:
 
 <details>
-<summary><b>Показать адреса кошельков (BTC, ETH, GRAM/TON, SOL, TRC-20)</b></summary>
+<summary><b>Show wallet addresses (BTC, ETH, GRAM/TON, SOL, TRC-20)</b></summary>
 
 ### Bitcoin (BTC)
 ```text
@@ -123,10 +126,10 @@ TTcnfCQeyjVe27YAEVwDWAVAtaYjSAssbw
 
 </details>
 
-*(Также доступно внутри самого виджета: ЛКМ → кнопка **♥** в заголовке карточки.)*
+*(Also accessible inside the app: LMB → **♥** button in the panel header.)*
 
-## Лицензия, подпись кода и благодарности
+## License & credits
 
-- Код **TempTray** — лицензия [MIT](LICENSE).
-- Политика подписи кода и конфиденциальности: [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md) (репозиторий подготовлен для SignPath Foundation; сборка воспроизводится в [GitHub Actions](.github/workflows/build.yml)).
-- Включённый модуль [`assets/IntelMSR.bin`](assets/IntelMSR.bin) создан **namazso** в рамках проекта [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) и распространяется по лицензии **LGPL-2.1** (текст в [`assets/COPYING`](assets/COPYING)).
+- **TempTray** source code: [MIT License](LICENSE).
+- Code signing & privacy policy: [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md).
+- Embedded modules `IntelMSR.bin`, `AMDFamily17.bin`, and `AMDFamily10.bin` are signed modules by **namazso** from [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules), licensed under **LGPL-2.1** (see [`assets/COPYING`](assets/COPYING)).

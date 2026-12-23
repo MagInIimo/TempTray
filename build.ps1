@@ -16,6 +16,7 @@ New-Item -ItemType Directory -Force -Path $dist | Out-Null
 
 $csFiles = @(
     (Join-Path $src 'AssemblyInfo.cs'),
+    (Join-Path $src 'Loc.cs'),
     (Join-Path $src 'Config.cs'),
     (Join-Path $src 'GpuBackends.cs'),
     (Join-Path $src 'Sensors.cs'),

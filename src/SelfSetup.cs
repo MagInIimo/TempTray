@@ -105,7 +105,7 @@ namespace TempTray
             string setupError = null;
 
             Window win = new Window();
-            win.Title = "Установка TempTray";
+            win.Title = Loc.T("Установка TempTray", "TempTray Setup");
             win.Width = 368;
             win.Height = 148;
             win.WindowStyle = WindowStyle.None;
@@ -121,7 +121,7 @@ namespace TempTray
 
             TextBlock title = new TextBlock
             {
-                Text = "TempTray — установка",
+                Text = Loc.T("TempTray — установка", "TempTray — Setup"),
                 FontFamily = Theme.DisplayFont,
                 FontSize = 14.5,
                 FontWeight = FontWeights.SemiBold,
@@ -132,7 +132,7 @@ namespace TempTray
 
             TextBlock status = new TextBlock
             {
-                Text = "Подготовка…",
+                Text = Loc.T("Подготовка…", "Preparing…"),
                 FontFamily = Theme.UiFont,
                 FontSize = 12.0,
                 Foreground = Theme.FreezeBrush(Color.FromRgb(0xA6, 0xAD, 0xBA)),
@@ -175,10 +175,10 @@ namespace TempTray
                         string srcExe = Process.GetCurrentProcess().MainModule.FileName;
                         int myPid = Process.GetCurrentProcess().Id;
 
-                        setStatus("Остановка предыдущей версии…");
+                        setStatus(Loc.T("Остановка предыдущей версии…", "Stopping previous version…"));
                         StopOtherInstances(myPid);
 
-                        setStatus("Копирование в Program Files…");
+                        setStatus(Loc.T("Копирование в Program Files…", "Copying to Program Files…"));
                         if (!Directory.Exists(installDir))
                             Directory.CreateDirectory(installDir);
 
@@ -208,7 +208,7 @@ namespace TempTray
 
                         if (doInstallPawnIo)
                         {
-                            setStatus("Проверка драйвера датчиков PawnIO…");
+                            setStatus(Loc.T("Проверка драйвера датчиков PawnIO…", "Checking PawnIO sensor driver…"));
                             EnsurePawnIoInstalled(setStatus, out needsReboot);
                         }
                         else if (IsPawnIoPresent())
@@ -219,16 +219,16 @@ namespace TempTray
                         bool taskOk = false;
                         if (doAutostart)
                         {
-                            setStatus("Настройка автозапуска…");
+                            setStatus(Loc.T("Настройка автозапуска…", "Configuring autostart…"));
                             string taskErr;
                             taskOk = TaskbarInterop.RegisterAutostartTaskElevated(destExe, out taskErr);
                         }
 
-                        setStatus("Создание ярлыка и записи в «Приложения»…");
+                        setStatus(Loc.T("Создание ярлыка и записи в «Приложения»…", "Creating Start Menu shortcut & uninstall entry…"));
                         CreateStartMenuShortcut(destExe, installDir);
                         RegisterUninstallEntry(destExe, installDir);
 
-                        setStatus("Запуск TempTray…");
+                        setStatus(Loc.T("Запуск TempTray…", "Starting TempTray…"));
                         if (taskOk && TaskbarInterop.RunAutostartTask())
                         {
                             launchedInstalled = true;
@@ -292,7 +292,7 @@ namespace TempTray
             bool accepted = false;
 
             Window dlg = new Window();
-            dlg.Title = "Установка TempTray";
+            dlg.Title = Loc.T("Установка TempTray", "TempTray Setup");
             dlg.Width = 420;
             dlg.SizeToContent = SizeToContent.Height;
             dlg.WindowStyle = WindowStyle.None;
@@ -307,7 +307,7 @@ namespace TempTray
 
             TextBlock title = new TextBlock
             {
-                Text = "Установка TempTray v1.2.2",
+                Text = Loc.T("Установка TempTray v1.3.0", "TempTray v1.3.0 Setup"),
                 FontFamily = Theme.DisplayFont,
                 FontSize = 15.5,
                 FontWeight = FontWeights.SemiBold,
@@ -318,7 +318,9 @@ namespace TempTray
 
             TextBlock desc = new TextBlock
             {
-                Text = "Программа установится в C:\\Program Files\\TempTray\\, появится в меню «Пуск» и в «Установленных приложениях» Windows. После этого файл из «Загрузок» можно смело удалить.",
+                Text = Loc.T(
+                    "Программа установится в C:\\Program Files\\TempTray\\, появится в меню «Пуск» и в «Установленных приложениях» Windows. После этого файл из «Загрузок» можно смело удалить.",
+                    "Installs to C:\\Program Files\\TempTray\\, adds a Start Menu shortcut and Apps & Features entry. You can safely delete the downloaded file afterwards."),
                 FontFamily = Theme.UiFont,
                 FontSize = 12.0,
                 TextWrapping = TextWrapping.Wrap,
@@ -329,7 +331,7 @@ namespace TempTray
 
             CheckBox cbAuto = new CheckBox
             {
-                Content = "Запускать при входе в Windows (Планировщик заданий)",
+                Content = Loc.T("Запускать при входе в Windows (Планировщик заданий)", "Launch at Windows login (Task Scheduler)"),
                 IsChecked = true,
                 FontFamily = Theme.UiFont,
                 FontSize = 12.0,
@@ -343,7 +345,7 @@ namespace TempTray
             {
                 cbPawn = new CheckBox
                 {
-                    Content = "Установить официальный драйвер PawnIO (pawnio.eu) для Intel CPU",
+                    Content = Loc.T("Установить официальный драйвер PawnIO (pawnio.eu) для CPU", "Install official PawnIO driver (pawnio.eu) for CPU temps"),
                     IsChecked = true,
                     FontFamily = Theme.UiFont,
                     FontSize = 12.0,
@@ -355,7 +357,7 @@ namespace TempTray
 
             TextBlock note = new TextBlock
             {
-                Text = "Исходный код открыт: github.com/MagInIimo/TempTray",
+                Text = Loc.T("Исходный код открыт: github.com/MagInIimo/TempTray", "Open source: github.com/MagInIimo/TempTray"),
                 FontFamily = Theme.UiFont,
                 FontSize = 10.5,
                 Foreground = Theme.FreezeBrush(Color.FromRgb(0x8B, 0x92, 0xA0)),
@@ -368,13 +370,13 @@ namespace TempTray
             btns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             btns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            Button cancelBtn = MakeDialogButton("Отмена", false);
+            Button cancelBtn = MakeDialogButton(Loc.T("Отмена", "Cancel"), false);
             cancelBtn.Margin = new Thickness(0, 0, 8, 0);
             cancelBtn.Click += delegate { dlg.Close(); };
             Grid.SetColumn(cancelBtn, 1);
             btns.Children.Add(cancelBtn);
 
-            Button okBtn = MakeDialogButton("Установить", true);
+            Button okBtn = MakeDialogButton(Loc.T("Установить", "Install"), true);
             okBtn.Click += delegate
             {
                 accepted = true;
@@ -586,7 +588,7 @@ namespace TempTray
                     ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
                     using (WebClient wc = new WebClient())
                     {
-                        wc.Headers.Add("User-Agent", "TempTray/1.2.2");
+                        wc.Headers.Add("User-Agent", "TempTray/1.3.0");
                         wc.DownloadFile("https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe", tempSetup);
                     }
 
@@ -656,7 +658,7 @@ namespace TempTray
                 {
                     if (key == null) return;
                     key.SetValue("DisplayName", "TempTray");
-                    key.SetValue("DisplayVersion", "1.2.2");
+                    key.SetValue("DisplayVersion", "1.3.0");
                     key.SetValue("Publisher", "MagInIimo");
                     key.SetValue("DisplayIcon", exePath + ",0");
                     key.SetValue("InstallLocation", installDir);
@@ -695,9 +697,10 @@ namespace TempTray
         public static void UninstallAndExit(Action shutdownCallback)
         {
             MessageBoxResult res = MessageBox.Show(
-                "Удалить TempTray из системы и убрать из автозапуска?\n\n" +
-                "(Общий драйвер PawnIO останется, так как его могут использовать другие программы.)",
-                "Удаление TempTray",
+                Loc.T(
+                    "Удалить TempTray из системы и убрать из автозапуска?\n\n(Общий драйвер PawnIO останется, так как его могут использовать другие программы.)",
+                    "Uninstall TempTray and remove it from startup?\n\n(The shared PawnIO driver will remain installed for other apps.)"),
+                Loc.T("Удаление TempTray", "Uninstall TempTray"),
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question);
             if (res != MessageBoxResult.Yes) return;
