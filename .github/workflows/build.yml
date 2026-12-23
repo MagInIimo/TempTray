@@ -1,0 +1,99 @@
+name: Build and Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build TempTray.exe (windows-latest)
+    runs-on: windows-latest
+    outputs:
+      artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+      sha256: ${{ steps.hash.outputs.sha256 }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build TempTray.exe via build.ps1
+        shell: pwsh
+        run: |
+          & .\build.ps1
+          if (-not (Test-Path .\dist\TempTray.exe)) {
+            throw "dist\TempTray.exe was not generated"
+          }
+
+      - name: Compute SHA-256 and print FileVersion
+        id: hash
+        shell: pwsh
+        run: |
+          $exe = '.\dist\TempTray.exe'
+          $info = (Get-Item $exe).VersionInfo
+          $sha = (Get-FileHash $exe -Algorithm SHA256).Hash
+          Write-Host "ProductName: $($info.ProductName)"
+          Write-Host "FileVersion: $($info.FileVersion)"
+          Write-Host "CompanyName: $($info.CompanyName)"
+          Write-Host "Size: $((Get-Item $exe).Length) bytes"
+          Write-Host "SHA-256: $sha"
+          "sha256=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "### Build Summary" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "- File: ``TempTray.exe`` ($((Get-Item $exe).Length) bytes)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "- Version: ``$($info.FileVersion)``" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "- SHA-256: ``$sha``" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Upload unsigned TempTray.exe artifact
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: TempTray-unsigned
+          path: dist/TempTray.exe
+          if-no-files-found: error
+
+  sign-and-release:
+    name: Sign with SignPath (when enabled)
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Submit signing request to SignPath Foundation
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ secrets.SIGNPATH_ORG_ID }}'
+          project-slug: 'TempTray'
+          signing-policy-slug: 'release-signing'
+          github-artifact-id: '${{ needs.build.outputs.artifact-id }}'
+          wait-for-completion: true
+          output-artifact-directory: 'signed-output'
+
+      - name: Upload signed artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TempTray-signed
+          path: signed-output/TempTray.exe
+          if-no-files-found: error
+
+      - name: Attach signed TempTray.exe to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          SHA=$(sha256sum signed-output/TempTray.exe | awk '{print toupper($1)}')
+          echo "Signed SHA-256: $SHA"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" signed-output/TempTray.exe --clobber
+          else
+            gh release create "$TAG" signed-output/TempTray.exe --title "TempTray $TAG" --notes "Signed build via SignPath Foundation. SHA-256: \`$SHA\`"
+          fi

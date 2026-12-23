@@ -89,7 +89,8 @@ UQDTC2KAZc65Nm2P_50RQ7AYHvhWAYZ6tjaFlkzUyJ0YIFW-
 
 *(Также доступно внутри самого виджета: ЛКМ → кнопка **♥** в заголовке карточки.)*
 
-## Лицензия и благодарности
+## Лицензия, подпись кода и благодарности
 
 - Код **TempTray** — лицензия [MIT](LICENSE).
+- Политика подписи кода и конфиденциальности: [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md) (репозиторий подготовлен для SignPath Foundation; сборка воспроизводится в [GitHub Actions](.github/workflows/build.yml)).
 - Включённый модуль [`assets/IntelMSR.bin`](assets/IntelMSR.bin) создан **namazso** в рамках проекта [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) и распространяется по лицензии **LGPL-2.1** (текст в [`assets/COPYING`](assets/COPYING)).
