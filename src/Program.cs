@@ -304,6 +304,9 @@ namespace TempTray
             UIElement popNoAdmin = pop.BuildPreviewElement(noAdmin, cfg, false);
             SaveElementPng(popNoAdmin, 368, 460, Path.Combine(outDir, "popup_noadmin.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
 
+            UIElement supportEl = PopupWindow.BuildSupportDialogContent(false, null);
+            SaveElementPng(supportEl, 486, 520, Path.Combine(outDir, "support_dialog.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
+
             return 0;
         }
 

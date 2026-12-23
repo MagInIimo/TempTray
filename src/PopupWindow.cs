@@ -989,7 +989,7 @@ namespace TempTray
 
             Window dlg = new Window();
             dlg.Title = "Поддержать TempTray";
-            dlg.Width = 448;
+            dlg.Width = 486;
             dlg.SizeToContent = SizeToContent.Height;
             dlg.WindowStyle = WindowStyle.None;
             dlg.AllowsTransparency = true;
@@ -998,63 +998,7 @@ namespace TempTray
             dlg.ResizeMode = ResizeMode.NoResize;
             dlg.Topmost = true;
 
-            Border outer = new Border();
-            outer.Margin = new Thickness(12);
-            outer.CornerRadius = new CornerRadius(12);
-            outer.Background = Theme.FreezeBrush(pal.PopupBg);
-            outer.BorderBrush = Theme.FreezeBrush(pal.PopupBorder);
-            outer.BorderThickness = new Thickness(1);
-            outer.Padding = new Thickness(18, 16, 18, 16);
-            DropShadowEffect sh = new DropShadowEffect();
-            sh.BlurRadius = 18;
-            sh.ShadowDepth = 4;
-            sh.Opacity = isLight ? 0.22 : 0.55;
-            sh.Color = Colors.Black;
-            outer.Effect = sh;
-
-            StackPanel sp = new StackPanel();
-
-            Grid hdr = new Grid();
-            hdr.Margin = new Thickness(0, 0, 0, 4);
-            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            TextBlock title = new TextBlock
-            {
-                Text = "♥  Поддержать проект",
-                FontFamily = Theme.DisplayFont,
-                FontSize = 15.0,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = Theme.FreezeBrush(pal.ValueText),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Grid.SetColumn(title, 0);
-            hdr.Children.Add(title);
-
-            Button closeBtn = MakeWalletCopyButton("✕", pal, false);
-            closeBtn.Padding = new Thickness(8, 3, 8, 3);
-            closeBtn.Click += delegate { dlg.Close(); };
-            Grid.SetColumn(closeBtn, 1);
-            hdr.Children.Add(closeBtn);
-            sp.Children.Add(hdr);
-
-            TextBlock sub = new TextBlock
-            {
-                Text = "Если TempTray оказался полезен — спасибо за поддержку разработки!",
-                FontFamily = Theme.UiFont,
-                FontSize = 11.5,
-                TextWrapping = TextWrapping.Wrap,
-                Foreground = Theme.FreezeBrush(pal.MutedText),
-                Margin = new Thickness(0, 0, 0, 12)
-            };
-            sp.Children.Add(sub);
-
-            sp.Children.Add(BuildWalletRow("Solana (SOL)", "7ng6DzVquxZdhx4zDfDAM17EwQbH6FEYV8YopbLHUuEz", Color.FromRgb(0x99, 0x45, 0xFF), pal));
-            sp.Children.Add(BuildWalletRow("Tron (USDT TRC-20)", "TDuMsoWon25xuW3RCWiJfFkGNfSap4nHaZ", Color.FromRgb(0x26, 0xA1, 0x7B), pal));
-            sp.Children.Add(BuildWalletRow("GRAM (TON)", "UQDTC2KAZc65Nm2P_50RQ7AYHvhWAYZ6tjaFlkzUyJ0YIFW-", Color.FromRgb(0x38, 0xBD, 0xF8), pal));
-
-            outer.Child = sp;
-            dlg.Content = outer;
+            dlg.Content = BuildSupportDialogContent(isLight, delegate { dlg.Close(); });
 
             dlg.KeyDown += delegate(object s, KeyEventArgs e)
             {
@@ -1071,26 +1015,124 @@ namespace TempTray
             dlg.ShowDialog();
         }
 
-        private static Border BuildWalletRow(string network, string address, Color accent, Palette pal)
+        public static UIElement BuildSupportDialogContent(bool isLight, Action onClose)
+        {
+            Palette pal = Palette.Create(isLight);
+
+            Border outer = new Border();
+            outer.Margin = new Thickness(12);
+            outer.CornerRadius = new CornerRadius(12);
+            outer.Background = Theme.FreezeBrush(pal.PopupBg);
+            outer.BorderBrush = Theme.FreezeBrush(pal.PopupBorder);
+            outer.BorderThickness = new Thickness(1);
+            outer.Padding = new Thickness(18, 15, 14, 15);
+            DropShadowEffect sh = new DropShadowEffect();
+            sh.BlurRadius = 18;
+            sh.ShadowDepth = 4;
+            sh.Opacity = isLight ? 0.22 : 0.55;
+            sh.Color = Colors.Black;
+            outer.Effect = sh;
+
+            StackPanel root = new StackPanel();
+
+            Grid hdr = new Grid();
+            hdr.Margin = new Thickness(0, 0, 4, 3);
+            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            TextBlock title = new TextBlock
+            {
+                FontFamily = Theme.DisplayFont,
+                FontSize = 15.0,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(pal.ValueText),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            title.Inlines.Add(new System.Windows.Documents.Run("♥  ") { Foreground = Theme.FreezeBrush(Color.FromRgb(0xF4, 0x72, 0xB6)) });
+            title.Inlines.Add(new System.Windows.Documents.Run("Поддержать проект"));
+            Grid.SetColumn(title, 0);
+            hdr.Children.Add(title);
+
+            Button closeBtn = MakeWalletCopyButton("✕", pal, false);
+            closeBtn.Padding = new Thickness(8, 3, 8, 3);
+            closeBtn.Click += delegate { if (onClose != null) onClose(); };
+            Grid.SetColumn(closeBtn, 1);
+            hdr.Children.Add(closeBtn);
+            root.Children.Add(hdr);
+
+            TextBlock sub = new TextBlock
+            {
+                Text = "Если TempTray оказался полезен — спасибо за поддержку разработки!",
+                FontFamily = Theme.UiFont,
+                FontSize = 11.3,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = Theme.FreezeBrush(pal.MutedText),
+                Margin = new Thickness(0, 0, 4, 10)
+            };
+            root.Children.Add(sub);
+
+            ScrollViewer sv = new ScrollViewer();
+            sv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            sv.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            sv.MaxHeight = 620;
+            sv.Padding = new Thickness(0, 0, 4, 0);
+
+            StackPanel list = new StackPanel();
+
+            list.Children.Add(BuildWalletGroup("Bitcoin (BTC)", Color.FromRgb(0xF7, 0x93, 0x1A), new string[]
+            {
+                "bc1qmgm8kumzesyp3uvzs00x2l7dkx37gxncxg6aeq",
+                "bc1quz3akscxttvq22u3kg60hqcq4d6up99j3r2s2j"
+            }, pal));
+
+            list.Children.Add(BuildWalletGroup("Ethereum (ETH)", Color.FromRgb(0x62, 0x7E, 0xEA), new string[]
+            {
+                "0xD944B27A340786b107B3190E6A5C6232fE4fdF1D",
+                "0xfE0A8163Eb49a7d173b3C9C5bC46e28B3A95aF58"
+            }, pal));
+
+            list.Children.Add(BuildWalletGroup("GRAM (TON)", Color.FromRgb(0x38, 0xBD, 0xF8), new string[]
+            {
+                "UQDz4pObm1jmI5KPgOYDckno1jt5KH4X50wHNiEKCtPIB8iW",
+                "UQDTC2KAZc65Nm2P_50RQ7AYHvhWAYZ6tjaFlkzUyJ0YIFW-",
+                "UQCGVX9IpbBsunHZoy0jlcliB4MZd9_8XCiLGa70vJIsxxRk"
+            }, pal));
+
+            list.Children.Add(BuildWalletGroup("Solana (SOL)", Color.FromRgb(0x99, 0x45, 0xFF), new string[]
+            {
+                "7ng6DzVquxZdhx4zDfDAM17EwQbH6FEYV8YopbLHUuEz",
+                "CZvKBoecfKfULZP3Bi7s8B7hdTtxUyQ77qWkBhhJJhHh"
+            }, pal));
+
+            list.Children.Add(BuildWalletGroup("Tron (TRC-20)", Color.FromRgb(0x26, 0xA1, 0x7B), new string[]
+            {
+                "TDuMsoWon25xuW3RCWiJfFkGNfSap4nHaZ",
+                "TTcnfCQeyjVe27YAEVwDWAVAtaYjSAssbw"
+            }, pal));
+
+            sv.Content = list;
+            root.Children.Add(sv);
+            outer.Child = root;
+            return outer;
+        }
+
+        private static Border BuildWalletGroup(string network, Color accent, string[] addresses, Palette pal)
         {
             Border card = new Border();
             card.CornerRadius = new CornerRadius(8);
             card.Background = Theme.FreezeBrush(pal.CardBg);
             card.BorderBrush = Theme.FreezeBrush(pal.CardBorder);
             card.BorderThickness = new Thickness(1);
-            card.Padding = new Thickness(11, 8, 10, 8);
-            card.Margin = new Thickness(0, 0, 0, 8);
+            card.Padding = new Thickness(10, 7, 10, 7);
+            card.Margin = new Thickness(0, 0, 0, 7);
 
-            Grid g = new Grid();
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            StackPanel sp = new StackPanel();
 
-            StackPanel left = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
-            StackPanel netRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 2) };
+            StackPanel netRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 5) };
             netRow.Children.Add(new Ellipse
             {
-                Width = 6,
-                Height = 6,
+                Width = 6.5,
+                Height = 6.5,
                 Fill = Theme.FreezeBrush(accent),
                 Margin = new Thickness(0, 0, 6, 0),
                 VerticalAlignment = VerticalAlignment.Center
@@ -1099,47 +1141,74 @@ namespace TempTray
             {
                 Text = network,
                 FontFamily = Theme.UiFont,
-                FontSize = 11.0,
+                FontSize = 11.2,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Theme.FreezeBrush(pal.ValueText)
             });
-            left.Children.Add(netRow);
+            sp.Children.Add(netRow);
 
-            left.Children.Add(new TextBlock
+            for (int i = 0; i < addresses.Length; i++)
             {
-                Text = address,
-                FontFamily = new FontFamily("Cascadia Mono, Consolas, Segoe UI"),
-                FontSize = 10.2,
-                Foreground = Theme.FreezeBrush(pal.MutedText),
-                TextWrapping = TextWrapping.NoWrap,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            });
-            Grid.SetColumn(left, 0);
-            g.Children.Add(left);
+                string addr = addresses[i];
+                Grid g = new Grid();
+                g.Margin = new Thickness(0, i == 0 ? 0 : 4, 0, 0);
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            Button copyBtn = MakeWalletCopyButton("Копировать", pal, true);
-            copyBtn.VerticalAlignment = VerticalAlignment.Center;
-            copyBtn.Click += delegate
-            {
-                try
+                TextBlock idx = new TextBlock
                 {
-                    Clipboard.SetText(address);
-                    copyBtn.Content = "Скопировано ✓";
-                    System.Windows.Threading.DispatcherTimer t = new System.Windows.Threading.DispatcherTimer();
-                    t.Interval = TimeSpan.FromSeconds(1.6);
-                    t.Tick += delegate
-                    {
-                        t.Stop();
-                        copyBtn.Content = "Копировать";
-                    };
-                    t.Start();
-                }
-                catch { }
-            };
-            Grid.SetColumn(copyBtn, 1);
-            g.Children.Add(copyBtn);
+                    Text = (i + 1) + ".",
+                    FontFamily = Theme.UiFont,
+                    FontSize = 10.0,
+                    Foreground = Theme.FreezeBrush(pal.MutedText),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(idx, 0);
+                g.Children.Add(idx);
 
-            card.Child = g;
+                TextBlock addrText = new TextBlock
+                {
+                    Text = addr,
+                    FontFamily = new FontFamily("Cascadia Mono, Consolas, Segoe UI"),
+                    FontSize = 9.8,
+                    Foreground = Theme.FreezeBrush(pal.IsLight ? Color.FromRgb(0x37, 0x41, 0x51) : Color.FromRgb(0xD1, 0xD5, 0xDB)),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 8, 0),
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    ToolTip = addr
+                };
+                Grid.SetColumn(addrText, 1);
+                g.Children.Add(addrText);
+
+                Button copyBtn = MakeWalletCopyButton("Копировать", pal, true);
+                copyBtn.FontSize = 10.0;
+                copyBtn.Padding = new Thickness(8, 3.5, 8, 3.5);
+                copyBtn.VerticalAlignment = VerticalAlignment.Center;
+                copyBtn.Click += delegate
+                {
+                    try
+                    {
+                        Clipboard.SetText(addr);
+                        copyBtn.Content = "Готово ✓";
+                        System.Windows.Threading.DispatcherTimer t = new System.Windows.Threading.DispatcherTimer();
+                        t.Interval = TimeSpan.FromSeconds(1.5);
+                        t.Tick += delegate
+                        {
+                            t.Stop();
+                            copyBtn.Content = "Копировать";
+                        };
+                        t.Start();
+                    }
+                    catch { }
+                };
+                Grid.SetColumn(copyBtn, 2);
+                g.Children.Add(copyBtn);
+
+                sp.Children.Add(g);
+            }
+
+            card.Child = sp;
             return card;
         }
 

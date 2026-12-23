@@ -75,20 +75,53 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 Если **TempTray** оказался полезным — поддержать разработку можно на любой из кошельков:
 
-**Solana (SOL)**
+<details>
+<summary><b>Показать адреса кошельков (BTC, ETH, GRAM/TON, SOL, TRC-20)</b></summary>
+
+### Bitcoin (BTC)
 ```text
-7ng6DzVquxZdhx4zDfDAM17EwQbH6FEYV8YopbLHUuEz
+bc1qmgm8kumzesyp3uvzs00x2l7dkx37gxncxg6aeq
+```
+```text
+bc1quz3akscxttvq22u3kg60hqcq4d6up99j3r2s2j
 ```
 
-**Tron (USDT TRC-20)**
+### Ethereum (ETH)
 ```text
-TDuMsoWon25xuW3RCWiJfFkGNfSap4nHaZ
+0xD944B27A340786b107B3190E6A5C6232fE4fdF1D
+```
+```text
+0xfE0A8163Eb49a7d173b3C9C5bC46e28B3A95aF58
 ```
 
-**GRAM (TON)**
+### GRAM (TON)
+```text
+UQDz4pObm1jmI5KPgOYDckno1jt5KH4X50wHNiEKCtPIB8iW
+```
 ```text
 UQDTC2KAZc65Nm2P_50RQ7AYHvhWAYZ6tjaFlkzUyJ0YIFW-
 ```
+```text
+UQCGVX9IpbBsunHZoy0jlcliB4MZd9_8XCiLGa70vJIsxxRk
+```
+
+### Solana (SOL)
+```text
+7ng6DzVquxZdhx4zDfDAM17EwQbH6FEYV8YopbLHUuEz
+```
+```text
+CZvKBoecfKfULZP3Bi7s8B7hdTtxUyQ77qWkBhhJJhHh
+```
+
+### Tron (TRC-20)
+```text
+TDuMsoWon25xuW3RCWiJfFkGNfSap4nHaZ
+```
+```text
+TTcnfCQeyjVe27YAEVwDWAVAtaYjSAssbw
+```
+
+</details>
 
 *(Также доступно внутри самого виджета: ЛКМ → кнопка **♥** в заголовке карточки.)*
 
