@@ -27,4 +27,4 @@
 Во время обычной работы виджет работает полностью офлайн.
 
 ## Сторонние компоненты
-- `assets/IntelMSR.bin` — подписанный модуль **namazso** из проекта [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules), лицензия **LGPL-2.1** (см. `assets/COPYING`).
+- `assets/IntelMSR.bin`, `assets/AMDFamily17.bin` и `assets/AMDFamily10.bin` — подписанные модули **namazso** из проекта [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules), лицензия **LGPL-2.1** (см. `assets/COPYING`).

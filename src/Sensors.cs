@@ -23,6 +23,7 @@ namespace TempTray
         public int CpuMaxTempC { get; set; }
         public int CpuTjMaxC { get; set; }
         public int CpuTccOffsetC { get; set; }
+        public bool IsAmdCpu { get; set; }
         public int[] CpuCoreTempsC { get; set; }
         public double CpuLoadPercent { get; set; }
         public double CpuPowerW { get; set; }
@@ -74,6 +75,7 @@ namespace TempTray
 
     public sealed class HardwareMonitor : IDisposable
     {
+        // Intel MSRs
         private const uint MSR_IA32_PERF_STATUS = 0x00000198;
         private const uint MSR_IA32_THERM_STATUS = 0x0000019C;
         private const uint MSR_IA32_TEMPERATURE_TARGET = 0x000001A2;
@@ -81,6 +83,22 @@ namespace TempTray
         private const uint MSR_RAPL_POWER_UNIT = 0x00000606;
         private const uint MSR_PKG_ENERGY_STATUS = 0x00000611;
 
+        // AMD Family 17h-1Ah (Ryzen Zen 1..5) SMN & MSRs
+        private const uint AMD_SMN_THM_TCON_CUR_TMP = 0x00059800;
+        private const uint AMD_SMN_CCD1_TEMP_ZEN2_3 = 0x00059954;
+        private const uint AMD_SMN_CCD1_TEMP_ZEN4_5 = 0x00059B08;
+        private const uint AMD_MSR_HARDWARE_PSTATE_STATUS = 0xC0010293;
+        private const uint AMD_MSR_PWR_UNIT = 0xC0010299;
+        private const uint AMD_MSR_PKG_ENERGY_STAT = 0xC001029B;
+
+        // AMD Family 10h-16h (FX/Phenom/Athlon/A-series)
+        private const uint AMD_MISCCTL_REPORTED_TEMP = 0xA4;
+        private const uint AMD_SMU_REPORTED_TEMP_EXCAVATOR = 0xD8200CA4;
+
+        // GPU fallback backends (AMD Radeon ADL2 + Intel Arc/Iris/UHD IGCL)
+        private IGpuReader _fallbackGpu;
+        private bool _fallbackGpuChecked;
+        private bool _useAmd10Module;
         private const int NVML_SUCCESS = 0;
         private const int NVML_TEMPERATURE_GPU = 0;
         private const int NVML_CLOCK_GRAPHICS = 0;
@@ -89,9 +107,13 @@ namespace TempTray
         private readonly object _sync = new object();
         private readonly bool _isElevated;
         private readonly string _cpuName;
+        private readonly bool _isAmdCpu;
+        private readonly int _cpuFamily;
+        private readonly int _cpuModel;
         private readonly int _physicalCoreCount;
         private readonly int[] _coreAffinityLogicalIndices;
         private int _historyCapacity;
+        private Mutex _pciMutex;
 
         // PawnIO state
         private IntPtr _pawnIoHandle = IntPtr.Zero;
@@ -246,8 +268,24 @@ namespace TempTray
             _historyCapacity = Math.Max(20, historyCapacity);
             _isElevated = CheckIsElevated();
             _cpuName = ReadCpuName();
+            string vendor;
+            ReadCpuIdentity(out vendor, out _cpuFamily, out _cpuModel);
+            _isAmdCpu = vendor != null && vendor.IndexOf("AMD", StringComparison.OrdinalIgnoreCase) >= 0;
+            _useAmd10Module = _isAmdCpu && _cpuFamily >= 0x10 && _cpuFamily <= 0x16;
             _coreAffinityLogicalIndices = DetectPhysicalCoreLogicalIndices();
             _physicalCoreCount = _coreAffinityLogicalIndices.Length;
+
+            if (_isAmdCpu)
+            {
+                try
+                {
+                    bool created;
+                    _pciMutex = new Mutex(false, "Global\\Access_PCI", out created);
+                }
+                catch
+                {
+                }
+            }
 
             // Prime CPU load counter
             SampleCpuLoad();
@@ -316,6 +354,37 @@ namespace TempTray
             return "Intel CPU";
         }
 
+        private static void ReadCpuIdentity(out string vendor, out int family, out int model)
+        {
+            vendor = "";
+            family = 0;
+            model = 0;
+            try
+            {
+                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(
+                    @"HARDWARE\DESCRIPTION\System\CentralProcessor\0"))
+                {
+                    if (key != null)
+                    {
+                        object v = key.GetValue("VendorIdentifier");
+                        if (v != null) vendor = v.ToString().Trim();
+                        object idObj = key.GetValue("Identifier");
+                        if (idObj != null)
+                        {
+                            string idStr = idObj.ToString();
+                            System.Text.RegularExpressions.Match mf = System.Text.RegularExpressions.Regex.Match(idStr, @"Family\s+(\d+)");
+                            if (mf.Success) int.TryParse(mf.Groups[1].Value, out family);
+                            System.Text.RegularExpressions.Match mm = System.Text.RegularExpressions.Regex.Match(idStr, @"Model\s+(\d+)");
+                            if (mm.Success) int.TryParse(mm.Groups[1].Value, out model);
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
         private static string ShortenCpuName(string raw)
         {
             string s = raw
@@ -324,6 +393,11 @@ namespace TempTray
                 .Replace(" CPU", "");
             int atIdx = s.IndexOf(" @", StringComparison.Ordinal);
             if (atIdx > 0) s = s.Substring(0, atIdx);
+            s = System.Text.RegularExpressions.Regex.Replace(
+                s,
+                @"\s+\d+-Core\s+Processor\b|\s+with\s+Radeon.*$|\s+w/\s+Radeon.*$|\s+Processor\b",
+                "",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             while (s.Contains("  ")) s = s.Replace("  ", " ");
             return s.Trim();
         }
@@ -440,15 +514,15 @@ namespace TempTray
             return true;
         }
 
-        private string FindIntelMsrBlobPath()
+        private string FindModuleBlobPath(string filename)
         {
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string[] candidates = new string[]
             {
-                Path.Combine(baseDir, "IntelMSR.bin"),
-                Path.Combine(baseDir, @"assets\IntelMSR.bin"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"TempTray\IntelMSR.bin"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"TempTray\IntelMSR.bin")
+                Path.Combine(baseDir, filename),
+                Path.Combine(baseDir, @"assets\" + filename),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"TempTray\" + filename),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"TempTray\" + filename)
             };
             for (int i = 0; i < candidates.Length; i++)
             {
@@ -508,21 +582,23 @@ namespace TempTray
                 return;
             }
 
+            string moduleFile = _isAmdCpu ? (_useAmd10Module ? "AMDFamily10.bin" : "AMDFamily17.bin") : "IntelMSR.bin";
+            string resourceName = _isAmdCpu ? (_useAmd10Module ? "TempTray.AMDFamily10.bin" : "TempTray.AMDFamily17.bin") : "TempTray.IntelMSR.bin";
+
             byte[] blob = null;
-            string blobPath = FindIntelMsrBlobPath();
+            string blobPath = FindModuleBlobPath(moduleFile);
             if (blobPath != null)
             {
                 blob = File.ReadAllBytes(blobPath);
             }
             else
             {
-                // Single-file standalone mode: load embedded IntelMSR.bin straight from assembly resources!
-                blob = SelfSetup.LoadEmbeddedResource("TempTray.IntelMSR.bin");
+                blob = SelfSetup.LoadEmbeddedResource(resourceName);
             }
             if (blob == null || blob.Length == 0)
             {
                 _pawnClose(handle);
-                _pawnIoError = "Не найден IntelMSR.bin";
+                _pawnIoError = "Не найден " + moduleFile;
                 return;
             }
 
@@ -530,7 +606,12 @@ namespace TempTray
             if (loadHr != 0)
             {
                 _pawnClose(handle);
-                _pawnIoError = string.Format("PawnIO load IntelMSR.bin: 0x{0:X8}", loadHr);
+                if (_isAmdCpu && _cpuFamily < 0x10)
+                    _pawnIoError = "AMD Family " + _cpuFamily + " не поддерживается";
+                else if (_isAmdCpu && _cpuFamily > 0x1A)
+                    _pawnIoError = "AMD Family " + _cpuFamily + " пока не поддерживается";
+                else
+                    _pawnIoError = string.Format("PawnIO load {0}: 0x{1:X8}", moduleFile, loadHr);
                 return;
             }
 
@@ -541,6 +622,38 @@ namespace TempTray
             _tjMaxRead = false;
             _energyUnitRead = false;
             _lastEnergyTime = DateTime.MinValue;
+        }
+
+        private bool ReadSmn(uint offset, out uint value)
+        {
+            value = 0;
+            if (!_pawnIoLoaded || _pawnIoHandle == IntPtr.Zero) return false;
+            bool locked = false;
+            try
+            {
+                if (_pciMutex != null)
+                {
+                    try { locked = _pciMutex.WaitOne(25); }
+                    catch (AbandonedMutexException) { locked = true; }
+                }
+                ulong[] input = new ulong[] { offset };
+                ulong[] output = new ulong[1];
+                UIntPtr retSize;
+                int hr = _pawnExecute(_pawnIoHandle, "ioctl_read_smn", input, (UIntPtr)1, output, (UIntPtr)1, out retSize);
+                if (hr == 0 && retSize.ToUInt64() >= 1)
+                {
+                    value = (uint)(output[0] & 0xFFFFFFFFUL);
+                    return true;
+                }
+                return false;
+            }
+            finally
+            {
+                if (locked && _pciMutex != null)
+                {
+                    try { _pciMutex.ReleaseMutex(); } catch { }
+                }
+            }
         }
 
         private bool ReadMsr(uint msr, out ulong value)
@@ -659,17 +772,28 @@ namespace TempTray
                 SensorSnapshot snap = new SensorSnapshot();
                 snap.Timestamp = DateTime.Now;
                 snap.CpuName = _cpuName;
+                snap.IsAmdCpu = _isAmdCpu;
                 snap.GpuName = _gpuName;
                 snap.IsElevated = _isElevated;
                 snap.CpuLoadPercent = SampleCpuLoad();
 
-                // --- CPU via PawnIO + IntelMSR.bin ---
+                // --- CPU via PawnIO (IntelMSR.bin or AMDFamily17.bin) ---
                 if (!_pawnIoLoaded) TryInitPawnIo(false);
 
                 snap.PawnIoReady = _pawnIoLoaded;
                 if (_pawnIoLoaded)
                 {
-                    ReadCpuMsrMetrics(snap);
+                    if (_isAmdCpu)
+                    {
+                        if (_useAmd10Module)
+                            ReadAmdFamily10Metrics(snap);
+                        else
+                            ReadAmdZenMetrics(snap);
+                    }
+                    else
+                    {
+                        ReadCpuMsrMetrics(snap);
+                    }
                 }
                 else
                 {
@@ -679,7 +803,7 @@ namespace TempTray
                     snap.CpuDiagnostic = _pawnIoError;
                 }
 
-                // --- GPU via NVML ---
+                // --- GPU: NVIDIA (NVML) -> AMD Radeon (ADL2) -> Intel Arc/Iris/UHD (IGCL) ---
                 if (!_nvmlInitialized || _nvmlDevice == IntPtr.Zero) TryInitNvml(false);
                 if (_nvmlInitialized && _nvmlDevice != IntPtr.Zero)
                 {
@@ -687,8 +811,20 @@ namespace TempTray
                 }
                 else
                 {
-                    snap.GpuTempAvailable = false;
-                    snap.GpuStatusText = _nvmlError;
+                    EnsureFallbackGpuReader();
+                    if (_fallbackGpu != null && _fallbackGpu.IsAvailable)
+                    {
+                        if (!_fallbackGpu.Read(snap))
+                        {
+                            snap.GpuTempAvailable = false;
+                            snap.GpuStatusText = _fallbackGpu.StatusLabel + " (err)";
+                        }
+                    }
+                    else
+                    {
+                        snap.GpuTempAvailable = false;
+                        snap.GpuStatusText = "GPU датчик не найден (" + _nvmlError + ")";
+                    }
                 }
 
                 // Track Min/Max & history
@@ -715,6 +851,237 @@ namespace TempTray
                 snap.GpuTempHistory = _gpuHistory.ToArray();
 
                 return snap;
+            }
+        }
+
+        private void EnsureFallbackGpuReader()
+        {
+            if (_fallbackGpuChecked) return;
+            _fallbackGpuChecked = true;
+
+            try
+            {
+                AmdAdlGpuReader amd = new AmdAdlGpuReader();
+                if (amd.IsAvailable)
+                {
+                    _fallbackGpu = amd;
+                    _gpuName = "";
+                    return;
+                }
+                amd.Dispose();
+            }
+            catch { }
+
+            try
+            {
+                IntelIgclGpuReader intel = new IntelIgclGpuReader();
+                if (intel.IsAvailable)
+                {
+                    _fallbackGpu = intel;
+                    _gpuName = "";
+                    return;
+                }
+                intel.Dispose();
+            }
+            catch { }
+        }
+
+        private void ReadAmdFamily10Metrics(SensorSnapshot snap)
+        {
+            try
+            {
+                ulong[] output = new ulong[1];
+                UIntPtr retSize;
+                int hr;
+                if (_cpuFamily == 0x15 && (_cpuModel & 0xF0) >= 0x60)
+                {
+                    bool locked = false;
+                    try
+                    {
+                        if (_pciMutex != null)
+                        {
+                            try { locked = _pciMutex.WaitOne(25); }
+                            catch (AbandonedMutexException) { locked = true; }
+                        }
+                        ulong[] smuIn = new ulong[] { AMD_SMU_REPORTED_TEMP_EXCAVATOR };
+                        hr = _pawnExecute(_pawnIoHandle, "ioctl_read_smu", smuIn, (UIntPtr)1, output, (UIntPtr)1, out retSize);
+                    }
+                    finally
+                    {
+                        if (locked && _pciMutex != null) { try { _pciMutex.ReleaseMutex(); } catch { } }
+                    }
+                }
+                else
+                {
+                    ulong[] pciIn = new ulong[] { 0UL, AMD_MISCCTL_REPORTED_TEMP };
+                    hr = _pawnExecute(_pawnIoHandle, "ioctl_read_miscctl", pciIn, (UIntPtr)2, output, (UIntPtr)1, out retSize);
+                }
+
+                if (hr == 0 && retSize.ToUInt64() >= 1)
+                {
+                    uint raw = (uint)(output[0] & 0xFFFFFFFFUL);
+                    double t = ((raw >> 21) & 0x7FFu) * 0.125;
+                    snap.CpuDiagnostic = string.Format("F10 raw=0x{0:X8} t={1:0.0}", raw, t);
+                    if (t > 0 && t < 120)
+                    {
+                        snap.CpuTempAvailable = true;
+                        snap.CpuTempC = (int)Math.Round(t);
+                        snap.CpuStatusText = "PawnIO • AMD Tctl";
+                        snap.CpuTjMaxC = 90;
+                    }
+                }
+                else
+                {
+                    snap.CpuStatusText = string.Format("AMD F10 read err: 0x{0:X8}", hr);
+                }
+            }
+            catch (Exception ex)
+            {
+                snap.CpuTempAvailable = false;
+                snap.CpuStatusText = ex.Message;
+            }
+        }
+
+        private double GetAmdTctlOffset()
+        {
+            if (string.IsNullOrEmpty(_cpuName)) return 0.0;
+            string n = _cpuName.ToUpperInvariant();
+            if (n.Contains("1900X") || n.Contains("1920X") || n.Contains("1950X") ||
+                n.Contains("2920X") || n.Contains("2950X") || n.Contains("2970WX") || n.Contains("2990WX"))
+                return 27.0;
+            if (n.Contains("1600X") || n.Contains("1700X") || n.Contains("1800X"))
+                return 20.0;
+            if (n.Contains("2600X") || n.Contains("2700X"))
+                return 10.0;
+            return 0.0;
+        }
+
+        private void ReadAmdZenMetrics(SensorSnapshot snap)
+        {
+            StringBuilder diag = new StringBuilder();
+            try
+            {
+                snap.CpuTjMaxC = 95;
+                uint rawTmp;
+                if (ReadSmn(AMD_SMN_THM_TCON_CUR_TMP, out rawTmp))
+                {
+                    bool rangeSel = (rawTmp & (1u << 19)) != 0;
+                    double tctl = ((rawTmp >> 21) & 0x7FFu) * 0.125;
+                    if (rangeSel) tctl -= 49.0;
+                    double tdie = tctl - GetAmdTctlOffset();
+                    diag.AppendFormat("SMN 0x59800=0x{0:X8} rangeSel={1} tctl={2:0.0} tdie={3:0.0}; ", rawTmp, rangeSel, tctl, tdie);
+                    if (tdie > 0.0 && tdie < 125.0)
+                    {
+                        snap.CpuTempAvailable = true;
+                        snap.CpuTempC = (int)Math.Round(tdie);
+                        snap.CpuStatusText = "PawnIO • AMD Tdie";
+                    }
+                }
+
+                // Read per-CCD temperatures on Zen 2/3/4/5 (Matisse/Vermeer/Raphael/Granite Ridge)
+                uint ccdBase = 0;
+                if ((_cpuFamily == 0x17 && _cpuModel == 0x71) || (_cpuFamily == 0x19 && (_cpuModel == 0x01 || _cpuModel == 0x21 || _cpuModel == 0x50)))
+                    ccdBase = AMD_SMN_CCD1_TEMP_ZEN2_3;
+                else if ((_cpuFamily == 0x19 && _cpuModel == 0x61) || _cpuFamily == 0x1A)
+                    ccdBase = AMD_SMN_CCD1_TEMP_ZEN4_5;
+
+                if (ccdBase != 0)
+                {
+                    List<int> ccdTemps = new List<int>();
+                    for (int i = 0; i < 8; i++)
+                    {
+                        uint ccdRaw;
+                        if (ReadSmn(ccdBase + (uint)(i * 4), out ccdRaw))
+                        {
+                            if ((ccdRaw & 0x800u) != 0)
+                            {
+                                double ct = (ccdRaw & 0x7FFu) * 0.125 - 49.0;
+                                if (ct > 0.0 && ct < 125.0)
+                                    ccdTemps.Add((int)Math.Round(ct));
+                            }
+                        }
+                    }
+                    if (ccdTemps.Count > 0)
+                        snap.CpuCoreTempsC = ccdTemps.ToArray();
+                }
+
+                if (!snap.CpuTempAvailable)
+                {
+                    snap.CpuStatusText = "Не удалось прочитать датчик AMD SMN";
+                }
+
+                // Package Power via AMD RAPL MSRs
+                if (!_energyUnitRead)
+                {
+                    ulong unitVal;
+                    if (ReadMsr(AMD_MSR_PWR_UNIT, out unitVal))
+                    {
+                        int esu = (int)((unitVal >> 8) & 0x1F);
+                        _energyUnit = 1.0 / (double)(1 << esu);
+                        _energyUnitRead = true;
+                    }
+                }
+                if (_energyUnitRead)
+                {
+                    ulong energyVal;
+                    if (ReadMsr(AMD_MSR_PKG_ENERGY_STAT, out energyVal))
+                    {
+                        uint energy = (uint)(energyVal & 0xFFFFFFFFUL);
+                        DateTime now = DateTime.UtcNow;
+                        if (_lastEnergyTime != DateTime.MinValue)
+                        {
+                            double dt = (now - _lastEnergyTime).TotalSeconds;
+                            if (dt >= 0.25 && dt <= 30.0)
+                            {
+                                uint deltaE = energy - _lastPkgEnergy;
+                                double watts = deltaE * _energyUnit / dt;
+                                if (watts >= 0.0 && watts <= 500.0)
+                                    _lastCpuPowerW = watts;
+                                _lastPkgEnergy = energy;
+                                _lastEnergyTime = now;
+                            }
+                            else if (dt > 30.0)
+                            {
+                                _lastPkgEnergy = energy;
+                                _lastEnergyTime = now;
+                            }
+                        }
+                        else
+                        {
+                            _lastPkgEnergy = energy;
+                            _lastEnergyTime = now;
+                        }
+                    }
+                }
+                snap.CpuPowerW = _lastCpuPowerW;
+
+                // Clock speed via AMD P-state status MSR
+                ulong pstat;
+                if (ReadMsr(AMD_MSR_HARDWARE_PSTATE_STATUS, out pstat))
+                {
+                    double ghz = 0.0;
+                    if (_cpuFamily >= 0x1A)
+                    {
+                        uint fid = (uint)(pstat & 0xFFFUL);
+                        ghz = fid * 5.0 / 1000.0;
+                    }
+                    else
+                    {
+                        uint fid = (uint)(pstat & 0xFFUL);
+                        uint dfs = (uint)((pstat >> 8) & 0x3FUL);
+                        if (dfs > 0)
+                            ghz = (fid * 200.0 / dfs) / 1000.0;
+                    }
+                    if (ghz >= 0.4 && ghz <= 7.5)
+                        snap.CpuClockGhz = ghz;
+                }
+
+                snap.CpuDiagnostic = diag.ToString().Trim();
+            }
+            catch (Exception ex)
+            {
+                snap.CpuTempAvailable = false;
+                snap.CpuStatusText = ex.Message;
             }
         }
 
@@ -940,6 +1307,16 @@ namespace TempTray
                     try { nvmlShutdown(); } catch { }
                     _nvmlInitialized = false;
                     _nvmlDevice = IntPtr.Zero;
+                }
+                if (_fallbackGpu != null)
+                {
+                    try { _fallbackGpu.Dispose(); } catch { }
+                    _fallbackGpu = null;
+                }
+                if (_pciMutex != null)
+                {
+                    try { _pciMutex.Dispose(); } catch { }
+                    _pciMutex = null;
                 }
             }
         }

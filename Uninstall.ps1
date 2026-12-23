@@ -19,6 +19,11 @@ Start-Sleep -Milliseconds 300
 Write-Output 'Removing Scheduled Task TempTray...'
 Unregister-ScheduledTask -TaskName 'TempTray' -Confirm:$false -ErrorAction SilentlyContinue
 
+Write-Output 'Removing Start Menu shortcut and Apps & Features entry...'
+$lnk = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'TempTray.lnk'
+if (Test-Path $lnk) { Remove-Item -Force $lnk -ErrorAction SilentlyContinue }
+Remove-Item -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TempTray' -Recurse -Force -ErrorAction SilentlyContinue
+
 if (Test-Path $installDir) {
     Write-Output "Removing $installDir..."
     Remove-Item -Recurse -Force $installDir -ErrorAction SilentlyContinue

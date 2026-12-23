@@ -17,6 +17,7 @@ New-Item -ItemType Directory -Force -Path $dist | Out-Null
 $csFiles = @(
     (Join-Path $src 'AssemblyInfo.cs'),
     (Join-Path $src 'Config.cs'),
+    (Join-Path $src 'GpuBackends.cs'),
     (Join-Path $src 'Sensors.cs'),
     (Join-Path $src 'TaskbarInterop.cs'),
     (Join-Path $src 'Theme.cs'),
@@ -28,6 +29,8 @@ $csFiles = @(
 
 $resources = @(
     "/resource:$(Join-Path $assets 'IntelMSR.bin'),TempTray.IntelMSR.bin",
+    "/resource:$(Join-Path $assets 'AMDFamily17.bin'),TempTray.AMDFamily17.bin",
+    "/resource:$(Join-Path $assets 'AMDFamily10.bin'),TempTray.AMDFamily10.bin",
     "/resource:$(Join-Path $assets 'COPYING'),TempTray.COPYING"
 )
 
@@ -63,6 +66,8 @@ if ($LASTEXITCODE -ne 0) { throw "csc failed (pass 2) with exit code $LASTEXITCO
 
 # Copy runtime assets and installer scripts
 Copy-Item (Join-Path $assets 'IntelMSR.bin') (Join-Path $dist 'IntelMSR.bin') -Force
+Copy-Item (Join-Path $assets 'AMDFamily17.bin') (Join-Path $dist 'AMDFamily17.bin') -Force
+Copy-Item (Join-Path $assets 'AMDFamily10.bin') (Join-Path $dist 'AMDFamily10.bin') -Force
 Copy-Item (Join-Path $assets 'COPYING') (Join-Path $dist 'COPYING') -Force
 Copy-Item (Join-Path $root 'Install.ps1') (Join-Path $dist 'Install.ps1') -Force
 Copy-Item (Join-Path $root 'Uninstall.ps1') (Join-Path $dist 'Uninstall.ps1') -Force

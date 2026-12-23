@@ -194,6 +194,14 @@ namespace TempTray
                         if (msrBlob != null && msrBlob.Length > 0)
                             File.WriteAllBytes(Path.Combine(installDir, "IntelMSR.bin"), msrBlob);
 
+                        byte[] amdBlob = LoadEmbeddedResource("TempTray.AMDFamily17.bin");
+                        if (amdBlob != null && amdBlob.Length > 0)
+                            File.WriteAllBytes(Path.Combine(installDir, "AMDFamily17.bin"), amdBlob);
+
+                        byte[] amd10Blob = LoadEmbeddedResource("TempTray.AMDFamily10.bin");
+                        if (amd10Blob != null && amd10Blob.Length > 0)
+                            File.WriteAllBytes(Path.Combine(installDir, "AMDFamily10.bin"), amd10Blob);
+
                         byte[] copying = LoadEmbeddedResource("TempTray.COPYING");
                         if (copying != null && copying.Length > 0)
                             File.WriteAllBytes(Path.Combine(installDir, "COPYING"), copying);
@@ -215,6 +223,10 @@ namespace TempTray
                             string taskErr;
                             taskOk = TaskbarInterop.RegisterAutostartTaskElevated(destExe, out taskErr);
                         }
+
+                        setStatus("Создание ярлыка и записи в «Приложения»…");
+                        CreateStartMenuShortcut(destExe, installDir);
+                        RegisterUninstallEntry(destExe, installDir);
 
                         setStatus("Запуск TempTray…");
                         if (taskOk && TaskbarInterop.RunAutostartTask())
@@ -295,7 +307,7 @@ namespace TempTray
 
             TextBlock title = new TextBlock
             {
-                Text = "Установка TempTray v1.0.5",
+                Text = "Установка TempTray v1.2.0",
                 FontFamily = Theme.DisplayFont,
                 FontSize = 15.5,
                 FontWeight = FontWeights.SemiBold,
@@ -306,7 +318,7 @@ namespace TempTray
 
             TextBlock desc = new TextBlock
             {
-                Text = "Виджет скопируется в C:\\Program Files\\TempTray\\ и сразу появится в панели задач слева от трея.",
+                Text = "Программа установится в C:\\Program Files\\TempTray\\, появится в меню «Пуск» и в «Установленных приложениях» Windows. После этого файл из «Загрузок» можно смело удалить.",
                 FontFamily = Theme.UiFont,
                 FontSize = 12.0,
                 TextWrapping = TextWrapping.Wrap,
@@ -574,7 +586,7 @@ namespace TempTray
                     ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
                     using (WebClient wc = new WebClient())
                     {
-                        wc.Headers.Add("User-Agent", "TempTray/1.0.5");
+                        wc.Headers.Add("User-Agent", "TempTray/1.2.0");
                         wc.DownloadFile("https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe", tempSetup);
                     }
 
@@ -606,6 +618,80 @@ namespace TempTray
                 TryStartPawnIoService();
         }
 
+        private static string GetStartMenuShortcutPath()
+        {
+            return Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),
+                "TempTray.lnk");
+        }
+
+        private const string UninstallRegPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TempTray";
+
+        private static void CreateStartMenuShortcut(string exePath, string workDir)
+        {
+            try
+            {
+                string lnkPath = GetStartMenuShortcutPath();
+                Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+                if (shellType == null) return;
+                object shell = Activator.CreateInstance(shellType);
+                object shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnkPath });
+                Type scType = shortcut.GetType();
+                scType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { exePath });
+                scType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut, new object[] { workDir });
+                scType.InvokeMember("Description", BindingFlags.SetProperty, null, shortcut, new object[] { "Виджет температуры CPU и GPU в панели задач" });
+                scType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut, new object[] { exePath + ",0" });
+                scType.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
+            }
+            catch
+            {
+            }
+        }
+
+        private static void RegisterUninstallEntry(string exePath, string installDir)
+        {
+            try
+            {
+                using (Microsoft.Win32.RegistryKey key = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(UninstallRegPath))
+                {
+                    if (key == null) return;
+                    key.SetValue("DisplayName", "TempTray");
+                    key.SetValue("DisplayVersion", "1.2.0");
+                    key.SetValue("Publisher", "MagInIimo");
+                    key.SetValue("DisplayIcon", exePath + ",0");
+                    key.SetValue("InstallLocation", installDir);
+                    key.SetValue("UninstallString", "\"" + exePath + "\" --uninstall");
+                    key.SetValue("URLInfoAbout", "https://github.com/MagInIimo/TempTray");
+                    key.SetValue("NoModify", 1, Microsoft.Win32.RegistryValueKind.DWord);
+                    key.SetValue("NoRepair", 1, Microsoft.Win32.RegistryValueKind.DWord);
+                    try
+                    {
+                        long kb = Math.Max(200, new FileInfo(exePath).Length / 1024 + 20);
+                        key.SetValue("EstimatedSize", (int)kb, Microsoft.Win32.RegistryValueKind.DWord);
+                    }
+                    catch { }
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private static void RemoveShortcutAndUninstallEntry()
+        {
+            try
+            {
+                string lnk = GetStartMenuShortcutPath();
+                if (File.Exists(lnk)) File.Delete(lnk);
+            }
+            catch { }
+            try
+            {
+                Microsoft.Win32.Registry.LocalMachine.DeleteSubKeyTree(UninstallRegPath, false);
+            }
+            catch { }
+        }
+
         public static void UninstallAndExit(Action shutdownCallback)
         {
             MessageBoxResult res = MessageBox.Show(
@@ -616,8 +702,11 @@ namespace TempTray
                 MessageBoxImage.Question);
             if (res != MessageBoxResult.Yes) return;
 
+            StopOtherInstances(Process.GetCurrentProcess().Id);
+
             string err;
             TaskbarInterop.DeleteAutostartTaskElevated(out err);
+            RemoveShortcutAndUninstallEntry();
 
             string installDir = GetInstallDir();
             try

@@ -897,19 +897,23 @@ namespace TempTray
                 ? Visibility.Visible
                 : Visibility.Collapsed;
 
-            // Core grid
+            // Core / CCD grid
             if (_snapshot.CpuCoreTempsC != null && _snapshot.CpuCoreTempsC.Length > 0 && _snapshot.CpuTempAvailable)
             {
+                int count = _snapshot.CpuCoreTempsC.Length;
+                int cols = Math.Min(4, count);
+                _cpuCoresHeader.Text = _snapshot.IsAmdCpu ? "ПО ЧИПЛЕТАМ (CCD)" : "ПО ЯДРАМ";
                 _cpuCoresHeader.Visibility = Visibility.Visible;
+                _cpuCoresGrid.Columns = cols;
                 _cpuCoresGrid.Visibility = Visibility.Visible;
                 _cpuCoresGrid.Children.Clear();
-                for (int i = 0; i < _snapshot.CpuCoreTempsC.Length; i++)
+                for (int i = 0; i < count; i++)
                 {
                     int ct = _snapshot.CpuCoreTempsC[i];
                     bool ok = ct > 0;
                     Color cc = Theme.GetTempAccentColor(ct, ok, _config, _isLight);
                     Border cell = new Border();
-                    cell.Margin = new Thickness(i % 4 == 0 ? 0 : 2, 2, i % 4 == 3 ? 0 : 2, 2);
+                    cell.Margin = new Thickness(i % cols == 0 ? 0 : 2, 2, i % cols == cols - 1 ? 0 : 2, 2);
                     cell.CornerRadius = new CornerRadius(4);
                     cell.Background = Theme.FreezeBrush(_palette.BarTrack);
                     cell.Padding = new Thickness(5, 3, 5, 3);
@@ -918,7 +922,7 @@ namespace TempTray
                     cg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                     TextBlock cn = new TextBlock
                     {
-                        Text = "C" + i,
+                        Text = _snapshot.IsAmdCpu ? ("CCD" + (i + 1)) : ("C" + i),
                         FontFamily = Theme.UiFont,
                         FontSize = 9.5,
                         Foreground = Theme.FreezeBrush(_palette.MutedText),

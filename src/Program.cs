@@ -60,6 +60,15 @@ namespace TempTray
                         return SelfSetup.RunElevatedSetupGui(true);
                     runSetup = true;
                 }
+                if (cmd == "--uninstall")
+                {
+                    if (HardwareMonitor.CheckIsElevated())
+                    {
+                        SelfSetup.UninstallAndExit(null);
+                        return 0;
+                    }
+                    return 1;
+                }
                 if (cmd == "--no-elevate")
                 {
                     noElevate = true;

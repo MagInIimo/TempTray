@@ -41,6 +41,12 @@ if (-not $sameDir) {
     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
     Copy-Item $srcExe (Join-Path $installDir 'TempTray.exe') -Force
     Copy-Item $srcMod (Join-Path $installDir 'IntelMSR.bin') -Force
+    if (Test-Path (Join-Path $distDir 'AMDFamily17.bin')) {
+        Copy-Item (Join-Path $distDir 'AMDFamily17.bin') (Join-Path $installDir 'AMDFamily17.bin') -Force
+    }
+    if (Test-Path (Join-Path $distDir 'AMDFamily10.bin')) {
+        Copy-Item (Join-Path $distDir 'AMDFamily10.bin') (Join-Path $installDir 'AMDFamily10.bin') -Force
+    }
     if (Test-Path (Join-Path $distDir 'COPYING')) {
         Copy-Item (Join-Path $distDir 'COPYING') (Join-Path $installDir 'COPYING') -Force
     }
