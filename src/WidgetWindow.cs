@@ -618,9 +618,9 @@ namespace TempTray
             sp.HorizontalAlignment = HorizontalAlignment.Center;
 
             FrameworkElement icon = isCpu
-                ? Theme.CreateCpuIcon(12.5, accent)
-                : Theme.CreateGpuIcon(12.5, accent);
-            icon.Margin = new Thickness(0, 0, 5, 0);
+                ? Theme.CreateCpuIcon(15.5, accent)
+                : Theme.CreateGpuIcon(15.5, accent);
+            icon.Margin = new Thickness(0, 0, label != null ? 5 : 4, 0);
             icon.VerticalAlignment = VerticalAlignment.Center;
             sp.Children.Add(icon);
 
@@ -644,7 +644,7 @@ namespace TempTray
             val.FontWeight = FontWeights.SemiBold;
             val.Foreground = Theme.FreezeBrush(valColor);
             val.VerticalAlignment = VerticalAlignment.Center;
-            val.MinWidth = 30;
+            val.MinWidth = 25;
             val.Margin = new Thickness(0, -0.5, 0, 0);
             val.TextAlignment = TextAlignment.Right;
             sp.Children.Add(val);

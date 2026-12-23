@@ -7,6 +7,7 @@ using System.ServiceProcess;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 
@@ -83,12 +84,29 @@ namespace TempTray
 
         public static int RunElevatedSetupGui()
         {
+            return RunElevatedSetupGui(false);
+        }
+
+        public static int RunElevatedSetupGui(bool autoConfirm)
+        {
+            bool pawnMissing = !IsPawnIoPresent();
+            bool doAutostart = true;
+            bool doInstallPawnIo = pawnMissing;
+
+            if (!autoConfirm)
+            {
+                // Transparent confirmation dialog so users clearly see every setup step before anything happens
+                bool accepted = ShowSetupConsentDialog(pawnMissing, out doAutostart, out doInstallPawnIo);
+                if (!accepted)
+                    return 0;
+            }
+
             bool needsReboot = false;
             string setupError = null;
 
             Window win = new Window();
             win.Title = "Установка TempTray";
-            win.Width = 360;
+            win.Width = 368;
             win.Height = 148;
             win.WindowStyle = WindowStyle.None;
             win.AllowsTransparency = true;
@@ -98,25 +116,12 @@ namespace TempTray
             win.Topmost = true;
             win.ShowInTaskbar = true;
 
-            Border outer = new Border();
-            outer.Margin = new Thickness(12);
-            outer.CornerRadius = new CornerRadius(12);
-            outer.Background = Theme.FreezeBrush(Color.FromRgb(0x1C, 0x1F, 0x26));
-            outer.BorderBrush = Theme.FreezeBrush(Color.FromArgb(0x36, 0xFF, 0xFF, 0xFF));
-            outer.BorderThickness = new Thickness(1);
-            outer.Padding = new Thickness(18, 16, 18, 16);
-            DropShadowEffect sh = new DropShadowEffect();
-            sh.BlurRadius = 18;
-            sh.ShadowDepth = 4;
-            sh.Opacity = 0.55;
-            sh.Color = Colors.Black;
-            outer.Effect = sh;
-
+            Border outer = MakeDialogOuter();
             StackPanel sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
 
             TextBlock title = new TextBlock
             {
-                Text = "TempTray — быстрая настройка",
+                Text = "TempTray — установка",
                 FontFamily = Theme.DisplayFont,
                 FontSize = 14.5,
                 FontWeight = FontWeights.SemiBold,
@@ -127,7 +132,7 @@ namespace TempTray
 
             TextBlock status = new TextBlock
             {
-                Text = "Подготовка установки…",
+                Text = "Подготовка…",
                 FontFamily = Theme.UiFont,
                 FontSize = 12.0,
                 Foreground = Theme.FreezeBrush(Color.FromRgb(0xA6, 0xAD, 0xBA)),
@@ -193,13 +198,23 @@ namespace TempTray
                         if (copying != null && copying.Length > 0)
                             File.WriteAllBytes(Path.Combine(installDir, "COPYING"), copying);
 
-                        // Install PawnIO kernel driver if not already present (for real Intel CPU temps)
-                        setStatus("Проверка драйвера датчиков PawnIO…");
-                        EnsurePawnIoInstalled(setStatus, out needsReboot);
+                        if (doInstallPawnIo)
+                        {
+                            setStatus("Проверка драйвера датчиков PawnIO…");
+                            EnsurePawnIoInstalled(setStatus, out needsReboot);
+                        }
+                        else if (IsPawnIoPresent())
+                        {
+                            TryStartPawnIoService();
+                        }
 
-                        setStatus("Включение автозапуска…");
-                        string taskErr;
-                        bool taskOk = TaskbarInterop.RegisterAutostartTaskElevated(destExe, out taskErr);
+                        bool taskOk = false;
+                        if (doAutostart)
+                        {
+                            setStatus("Настройка автозапуска…");
+                            string taskErr;
+                            taskOk = TaskbarInterop.RegisterAutostartTaskElevated(destExe, out taskErr);
+                        }
 
                         setStatus("Запуск TempTray…");
                         if (taskOk && TaskbarInterop.RunAutostartTask())
@@ -258,6 +273,177 @@ namespace TempTray
             return launchedInstalled ? 0 : 1;
         }
 
+        private static bool ShowSetupConsentDialog(bool pawnMissing, out bool doAutostart, out bool doInstallPawnIo)
+        {
+            doAutostart = true;
+            doInstallPawnIo = pawnMissing;
+            bool accepted = false;
+
+            Window dlg = new Window();
+            dlg.Title = "Установка TempTray";
+            dlg.Width = 420;
+            dlg.SizeToContent = SizeToContent.Height;
+            dlg.WindowStyle = WindowStyle.None;
+            dlg.AllowsTransparency = true;
+            dlg.Background = Brushes.Transparent;
+            dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            dlg.ResizeMode = ResizeMode.NoResize;
+            dlg.Topmost = true;
+
+            Border outer = MakeDialogOuter();
+            StackPanel sp = new StackPanel();
+
+            TextBlock title = new TextBlock
+            {
+                Text = "Установка TempTray v1.0.2",
+                FontFamily = Theme.DisplayFont,
+                FontSize = 15.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(Color.FromRgb(0xF3, 0xF4, 0xF6)),
+                Margin = new Thickness(0, 0, 0, 6)
+            };
+            sp.Children.Add(title);
+
+            TextBlock desc = new TextBlock
+            {
+                Text = "Виджет скопируется в C:\\Program Files\\TempTray\\ и сразу появится в панели задач слева от трея.",
+                FontFamily = Theme.UiFont,
+                FontSize = 12.0,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = Theme.FreezeBrush(Color.FromRgb(0xB4, 0xBA, 0xC6)),
+                Margin = new Thickness(0, 0, 0, 12)
+            };
+            sp.Children.Add(desc);
+
+            CheckBox cbAuto = new CheckBox
+            {
+                Content = "Запускать при входе в Windows (Планировщик заданий)",
+                IsChecked = true,
+                FontFamily = Theme.UiFont,
+                FontSize = 12.0,
+                Foreground = Theme.FreezeBrush(Color.FromRgb(0xE5, 0xE7, 0xEB)),
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+            sp.Children.Add(cbAuto);
+
+            CheckBox cbPawn = null;
+            if (pawnMissing)
+            {
+                cbPawn = new CheckBox
+                {
+                    Content = "Установить официальный драйвер PawnIO (pawnio.eu) для Intel CPU",
+                    IsChecked = true,
+                    FontFamily = Theme.UiFont,
+                    FontSize = 12.0,
+                    Foreground = Theme.FreezeBrush(Color.FromRgb(0xE5, 0xE7, 0xEB)),
+                    Margin = new Thickness(0, 0, 0, 8)
+                };
+                sp.Children.Add(cbPawn);
+            }
+
+            TextBlock note = new TextBlock
+            {
+                Text = "Исходный код открыт: github.com/MagInIimo/TempTray",
+                FontFamily = Theme.UiFont,
+                FontSize = 10.5,
+                Foreground = Theme.FreezeBrush(Color.FromRgb(0x8B, 0x92, 0xA0)),
+                Margin = new Thickness(0, 2, 0, 14)
+            };
+            sp.Children.Add(note);
+
+            Grid btns = new Grid();
+            btns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            btns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            btns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            Button cancelBtn = MakeDialogButton("Отмена", false);
+            cancelBtn.Margin = new Thickness(0, 0, 8, 0);
+            cancelBtn.Click += delegate { dlg.Close(); };
+            Grid.SetColumn(cancelBtn, 1);
+            btns.Children.Add(cancelBtn);
+
+            Button okBtn = MakeDialogButton("Установить", true);
+            okBtn.Click += delegate
+            {
+                accepted = true;
+                dlg.Close();
+            };
+            Grid.SetColumn(okBtn, 2);
+            btns.Children.Add(okBtn);
+
+            sp.Children.Add(btns);
+            outer.Child = sp;
+            dlg.Content = outer;
+
+            dlg.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+            {
+                if (e.ButtonState == MouseButtonState.Pressed)
+                {
+                    try { dlg.DragMove(); } catch { }
+                }
+            };
+
+            dlg.ShowDialog();
+
+            doAutostart = (cbAuto.IsChecked == true);
+            doInstallPawnIo = (cbPawn != null && cbPawn.IsChecked == true);
+            return accepted;
+        }
+
+        private static Border MakeDialogOuter()
+        {
+            Border outer = new Border();
+            outer.Margin = new Thickness(12);
+            outer.CornerRadius = new CornerRadius(12);
+            outer.Background = Theme.FreezeBrush(Color.FromRgb(0x1C, 0x1F, 0x26));
+            outer.BorderBrush = Theme.FreezeBrush(Color.FromArgb(0x36, 0xFF, 0xFF, 0xFF));
+            outer.BorderThickness = new Thickness(1);
+            outer.Padding = new Thickness(18, 16, 18, 16);
+            DropShadowEffect sh = new DropShadowEffect();
+            sh.BlurRadius = 18;
+            sh.ShadowDepth = 4;
+            sh.Opacity = 0.55;
+            sh.Color = Colors.Black;
+            outer.Effect = sh;
+            return outer;
+        }
+
+        private static Button MakeDialogButton(string text, bool accent)
+        {
+            Color bg = accent ? Color.FromRgb(0x02, 0x84, 0xC7) : Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF);
+            Color hover = accent ? Color.FromRgb(0x03, 0x98, 0xE2) : Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF);
+
+            Button btn = new Button();
+            btn.Content = text;
+            btn.FontFamily = Theme.UiFont;
+            btn.FontSize = 12.0;
+            btn.FontWeight = accent ? FontWeights.SemiBold : FontWeights.Normal;
+            btn.Foreground = Theme.FreezeBrush(Color.FromRgb(0xF3, 0xF4, 0xF6));
+            btn.Background = Theme.FreezeBrush(bg);
+            btn.BorderThickness = new Thickness(0);
+            btn.Padding = new Thickness(16, 7, 16, 7);
+            btn.Cursor = Cursors.Hand;
+
+            ControlTemplate tpl = new ControlTemplate(typeof(Button));
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
+            bd.Name = "bd";
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+            bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            bd.AppendChild(cp);
+            tpl.VisualTree = bd;
+
+            Trigger tr = new Trigger { Property = Button.IsMouseOverProperty, Value = true };
+            tr.Setters.Add(new Setter(Border.BackgroundProperty, Theme.FreezeBrush(hover), "bd"));
+            tpl.Triggers.Add(tr);
+
+            btn.Template = tpl;
+            return btn;
+        }
+
         private static void StopOtherInstances(int myPid)
         {
             try
@@ -307,7 +493,7 @@ namespace TempTray
             Thread.Sleep(250);
         }
 
-        private static bool IsPawnIoPresent()
+        public static bool IsPawnIoPresent()
         {
             string dll = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"PawnIO\PawnIOLib.dll");
             if (File.Exists(dll)) return true;
@@ -351,78 +537,73 @@ namespace TempTray
                 return;
             }
 
-            // First try downloading official signed PawnIO_setup.exe directly from GitHub
-            string tempSetup = Path.Combine(Path.GetTempPath(), "PawnIO_setup_" + Guid.NewGuid().ToString("N") + ".exe");
+            // Try winget first (official trusted Windows Package Manager source)
             bool installed = false;
             try
             {
-                setStatus("Скачивание драйвера PawnIO (для CPU)…");
-                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288; // TLS 1.2 / 1.3
-                using (WebClient wc = new WebClient())
+                setStatus("Установка PawnIO через winget…");
+                ProcessStartInfo psi = new ProcessStartInfo(
+                    "winget.exe",
+                    "install -e --id namazso.PawnIO --accept-package-agreements --accept-source-agreements");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                using (Process p = Process.Start(psi))
                 {
-                    wc.Headers.Add("User-Agent", "TempTray/1.0");
-                    wc.DownloadFile("https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe", tempSetup);
-                }
-
-                if (File.Exists(tempSetup) && new FileInfo(tempSetup).Length > 100 * 1024)
-                {
-                    setStatus("Установка драйвера PawnIO…");
-                    ProcessStartInfo psi = new ProcessStartInfo(tempSetup, "-install -silent");
-                    psi.UseShellExecute = false;
-                    psi.CreateNoWindow = true;
-                    using (Process p = Process.Start(psi))
+                    if (p != null)
                     {
-                        if (p != null)
+                        p.WaitForExit(120000);
+                        if (p.ExitCode == 0 || IsPawnIoPresent())
+                            installed = true;
+                        else if (p.ExitCode == 3010)
                         {
-                            p.WaitForExit(120000);
-                            if (p.ExitCode == 0)
-                            {
-                                installed = true;
-                            }
-                            else if (p.ExitCode == 3010)
-                            {
-                                installed = true;
-                                needsReboot = true;
-                            }
+                            installed = true;
+                            needsReboot = true;
                         }
                     }
                 }
             }
-            catch
-            {
-            }
-            finally
-            {
-                try { if (File.Exists(tempSetup)) File.Delete(tempSetup); } catch { }
-            }
+            catch { }
 
-            // Fallback: try winget if direct GitHub download didn't succeed
+            // Fallback: official PawnIO installer directly from GitHub release
             if (!installed && !IsPawnIoPresent())
             {
+                string tempSetup = Path.Combine(Path.GetTempPath(), "PawnIO_setup_" + Guid.NewGuid().ToString("N") + ".exe");
                 try
                 {
-                    setStatus("Установка PawnIO через winget…");
-                    ProcessStartInfo psi = new ProcessStartInfo(
-                        "winget.exe",
-                        "install -e --id namazso.PawnIO --silent --accept-package-agreements --accept-source-agreements");
-                    psi.UseShellExecute = false;
-                    psi.CreateNoWindow = true;
-                    using (Process p = Process.Start(psi))
+                    setStatus("Скачивание PawnIO с github.com/namazso/PawnIO.Setup…");
+                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
+                    using (WebClient wc = new WebClient())
                     {
-                        if (p != null)
+                        wc.Headers.Add("User-Agent", "TempTray/1.0.2");
+                        wc.DownloadFile("https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe", tempSetup);
+                    }
+
+                    if (File.Exists(tempSetup) && new FileInfo(tempSetup).Length > 100 * 1024)
+                    {
+                        setStatus("Установка драйвера PawnIO…");
+                        ProcessStartInfo psi = new ProcessStartInfo(tempSetup, "-install -silent");
+                        psi.UseShellExecute = false;
+                        psi.CreateNoWindow = true;
+                        using (Process p = Process.Start(psi))
                         {
-                            p.WaitForExit(120000);
-                            if (p.ExitCode == 3010) needsReboot = true;
+                            if (p != null)
+                            {
+                                p.WaitForExit(120000);
+                                if (p.ExitCode == 0) installed = true;
+                                else if (p.ExitCode == 3010) { installed = true; needsReboot = true; }
+                            }
                         }
                     }
                 }
                 catch { }
+                finally
+                {
+                    try { if (File.Exists(tempSetup)) File.Delete(tempSetup); } catch { }
+                }
             }
 
             if (IsPawnIoPresent())
-            {
                 TryStartPawnIoService();
-            }
         }
 
         public static void UninstallAndExit(Action shutdownCallback)

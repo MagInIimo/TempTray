@@ -129,45 +129,100 @@ namespace TempTray
 
         public static FrameworkElement CreateCpuIcon(double size, Color color)
         {
-            // Minimal crisp vector microchip icon
-            Geometry geom = Geometry.Parse(
-                "M5,5 L11,5 L11,11 L5,11 Z " +
-                "M3,3 L13,3 L13,13 L3,13 Z " +
-                "M6,1 L6,3 M10,1 L10,3 M6,13 L6,15 M10,13 L10,15 " +
-                "M1,6 L3,6 M1,10 L3,10 M13,6 L15,6 M13,10 L15,10");
-            Path path = new Path();
-            path.Data = geom;
-            path.Stroke = FreezeBrush(color);
-            path.StrokeThickness = 1.3;
-            path.StrokeStartLineCap = PenLineCap.Round;
-            path.StrokeEndLineCap = PenLineCap.Round;
-            path.StrokeLineJoin = PenLineJoin.Round;
-            path.Stretch = Stretch.Uniform;
-            path.Width = size;
-            path.Height = size;
-            path.SnapsToDevicePixels = false;
-            return path;
+            // High-contrast unmistakable CPU microchip icon (stays sharp even at 14px / 100% DPI)
+            Brush b = FreezeBrush(color);
+            Canvas c = new Canvas();
+            c.Width = 16;
+            c.Height = 16;
+
+            // Outer chip frame
+            Rectangle outer = new Rectangle { Width = 10, Height = 10, RadiusX = 1.6, RadiusY = 1.6, Stroke = b, StrokeThickness = 1.6 };
+            Canvas.SetLeft(outer, 3);
+            Canvas.SetTop(outer, 3);
+            c.Children.Add(outer);
+
+            // Solid inner silicon die
+            Rectangle die = new Rectangle { Width = 4.4, Height = 4.4, RadiusX = 0.8, RadiusY = 0.8, Fill = b };
+            Canvas.SetLeft(die, 5.8);
+            Canvas.SetTop(die, 5.8);
+            c.Children.Add(die);
+
+            // Clean 2-pin leads on each side
+            double[] pinPos = new double[] { 5.4, 9.2 };
+            for (int i = 0; i < pinPos.Length; i++)
+            {
+                double p = pinPos[i];
+                c.Children.Add(MakePin(p, 0.4, 1.5, 2.7, b));   // top
+                c.Children.Add(MakePin(p, 12.9, 1.5, 2.7, b));  // bottom
+                c.Children.Add(MakePin(0.4, p, 2.7, 1.5, b));   // left
+                c.Children.Add(MakePin(12.9, p, 2.7, 1.5, b));  // right
+            }
+
+            Viewbox vb = new Viewbox();
+            vb.Width = size;
+            vb.Height = size;
+            vb.Stretch = Stretch.Uniform;
+            vb.Child = c;
+            return vb;
+        }
+
+        private static Rectangle MakePin(double x, double y, double w, double h, Brush fill)
+        {
+            Rectangle r = new Rectangle { Width = w, Height = h, RadiusX = 0.6, RadiusY = 0.6, Fill = fill };
+            Canvas.SetLeft(r, x);
+            Canvas.SetTop(r, y);
+            return r;
         }
 
         public static FrameworkElement CreateGpuIcon(double size, Color color)
         {
-            // Minimal crisp vector GPU card + fan icon
-            Geometry geom = Geometry.Parse(
-                "M1,4 L15,4 L15,12 L1,12 Z " +
-                "M5.5,8 A2.5,2.5 0 1 1 10.5,8 A2.5,2.5 0 1 1 5.5,8 " +
-                "M8,5.5 L8,10.5 M5.5,8 L10.5,8");
-            Path path = new Path();
-            path.Data = geom;
-            path.Stroke = FreezeBrush(color);
-            path.StrokeThickness = 1.3;
-            path.StrokeStartLineCap = PenLineCap.Round;
-            path.StrokeEndLineCap = PenLineCap.Round;
-            path.StrokeLineJoin = PenLineJoin.Round;
-            path.Stretch = Stretch.Uniform;
-            path.Width = size;
-            path.Height = size;
-            path.SnapsToDevicePixels = false;
-            return path;
+            // High-contrast unmistakable GPU graphics card silhouette (bracket + body + twin fans + PCIe connector)
+            Brush b = FreezeBrush(color);
+            Canvas c = new Canvas();
+            c.Width = 18;
+            c.Height = 14;
+
+            // Left metal I/O bracket
+            Rectangle brk = new Rectangle { Width = 1.6, Height = 12, RadiusX = 0.6, RadiusY = 0.6, Fill = b };
+            Canvas.SetLeft(brk, 0.4);
+            Canvas.SetTop(brk, 1.0);
+            c.Children.Add(brk);
+
+            // Top bracket tab
+            Rectangle tab = new Rectangle { Width = 3.0, Height = 1.5, RadiusX = 0.5, RadiusY = 0.5, Fill = b };
+            Canvas.SetLeft(tab, 0.4);
+            Canvas.SetTop(tab, 0.6);
+            c.Children.Add(tab);
+
+            // Main shroud body
+            Rectangle body = new Rectangle { Width = 14.0, Height = 8.4, RadiusX = 1.4, RadiusY = 1.4, Stroke = b, StrokeThickness = 1.5 };
+            Canvas.SetLeft(body, 3.0);
+            Canvas.SetTop(body, 2.2);
+            c.Children.Add(body);
+
+            // Two crisp fan rings (makes it instantly recognizable as a GPU, NOT a dollar bill!)
+            Ellipse f1 = new Ellipse { Width = 3.8, Height = 3.8, Stroke = b, StrokeThickness = 1.25 };
+            Canvas.SetLeft(f1, 5.0);
+            Canvas.SetTop(f1, 4.5);
+            c.Children.Add(f1);
+
+            Ellipse f2 = new Ellipse { Width = 3.8, Height = 3.8, Stroke = b, StrokeThickness = 1.25 };
+            Canvas.SetLeft(f2, 10.6);
+            Canvas.SetTop(f2, 4.5);
+            c.Children.Add(f2);
+
+            // Bottom PCIe gold-finger bar
+            Rectangle pcie = new Rectangle { Width = 7.4, Height = 1.7, RadiusX = 0.5, RadiusY = 0.5, Fill = b };
+            Canvas.SetLeft(pcie, 4.2);
+            Canvas.SetTop(pcie, 11.4);
+            c.Children.Add(pcie);
+
+            Viewbox vb = new Viewbox();
+            vb.Width = size * 1.18;
+            vb.Height = size;
+            vb.Stretch = Stretch.Uniform;
+            vb.Child = c;
+            return vb;
         }
 
         public static string FormatVramGb(ulong bytes)

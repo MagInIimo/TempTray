@@ -54,6 +54,12 @@ namespace TempTray
                 {
                     runSetup = true;
                 }
+                if (cmd == "--setup-auto")
+                {
+                    if (HardwareMonitor.CheckIsElevated())
+                        return SelfSetup.RunElevatedSetupGui(true);
+                    runSetup = true;
+                }
                 if (cmd == "--no-elevate")
                 {
                     noElevate = true;

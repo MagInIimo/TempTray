@@ -15,6 +15,7 @@ if (-not (Test-Path $csc)) {
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 
 $csFiles = @(
+    (Join-Path $src 'AssemblyInfo.cs'),
     (Join-Path $src 'Config.cs'),
     (Join-Path $src 'Sensors.cs'),
     (Join-Path $src 'TaskbarInterop.cs'),
@@ -42,8 +43,9 @@ $refs = @(
 
 $exePath = Join-Path $dist 'TempTray.exe'
 $icoPath = Join-Path $assets 'app.ico'
+$manifestPath = Join-Path $assets 'app.manifest'
 
-# First pass compile to generate crisp multi-size app.ico
+# First pass compile (without requireAdministrator manifest) to generate crisp multi-size app.ico
 Write-Output 'Building initial executable...'
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/out:$exePath" @refs @resources @csFiles
 if ($LASTEXITCODE -ne 0) { throw "csc failed (pass 1) with exit code $LASTEXITCODE" }
@@ -54,9 +56,9 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $icoPath)) {
     throw "Icon generation failed"
 }
 
-# Final pass with embedded Win32 icon
-Write-Output 'Building final TempTray.exe with icon...'
-& $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32icon:$icoPath" "/out:$exePath" @refs @resources @csFiles
+# Final pass with embedded Win32 icon + requireAdministrator manifest
+Write-Output 'Building final TempTray.exe with icon and admin manifest...'
+& $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32icon:$icoPath" "/win32manifest:$manifestPath" "/out:$exePath" @refs @resources @csFiles
 if ($LASTEXITCODE -ne 0) { throw "csc failed (pass 2) with exit code $LASTEXITCODE" }
 
 # Copy runtime assets and installer scripts

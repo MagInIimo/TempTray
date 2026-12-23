@@ -339,6 +339,7 @@ namespace TempTray
             header.Margin = new Thickness(0, 0, 0, 10);
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             TextBlock title = new TextBlock();
             title.Text = "Температура ПК";
@@ -349,6 +350,21 @@ namespace TempTray
             title.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(title, 0);
             header.Children.Add(title);
+
+            Button supportBtn = MakeSmallButton("♥");
+            supportBtn.ToolTip = "Поддержать проект";
+            supportBtn.Foreground = Theme.FreezeBrush(Color.FromRgb(0xF4, 0x72, 0xB6));
+            supportBtn.Padding = new Thickness(7, 2, 7, 2);
+            supportBtn.Margin = new Thickness(0, 0, 6, 0);
+            supportBtn.FontSize = 11.5;
+            supportBtn.VerticalAlignment = VerticalAlignment.Center;
+            supportBtn.Click += delegate
+            {
+                ClosePopup();
+                ShowSupportDialog(_isLight);
+            };
+            Grid.SetColumn(supportBtn, 1);
+            header.Children.Add(supportBtn);
 
             _statusPill = new Border();
             _statusPill.CornerRadius = new CornerRadius(9);
@@ -367,7 +383,7 @@ namespace TempTray
             statusSp.Children.Add(_statusDot);
             statusSp.Children.Add(_statusBadgeText);
             _statusPill.Child = statusSp;
-            Grid.SetColumn(_statusPill, 1);
+            Grid.SetColumn(_statusPill, 2);
             header.Children.Add(_statusPill);
             main.Children.Add(header);
 
@@ -411,7 +427,7 @@ namespace TempTray
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            FrameworkElement icon = Theme.CreateCpuIcon(16, Color.FromRgb(0x38, 0xBD, 0xF8));
+            FrameworkElement icon = Theme.CreateCpuIcon(18, Color.FromRgb(0x38, 0xBD, 0xF8));
             icon.Margin = new Thickness(0, 2, 8, 0);
             icon.VerticalAlignment = VerticalAlignment.Top;
             Grid.SetColumn(icon, 0);
@@ -561,7 +577,7 @@ namespace TempTray
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            FrameworkElement icon = Theme.CreateGpuIcon(16, Color.FromRgb(0x34, 0xD3, 0x99));
+            FrameworkElement icon = Theme.CreateGpuIcon(17, Color.FromRgb(0x34, 0xD3, 0x99));
             icon.Margin = new Thickness(0, 2, 8, 0);
             icon.VerticalAlignment = VerticalAlignment.Top;
             Grid.SetColumn(icon, 0);
@@ -961,6 +977,198 @@ namespace TempTray
             _gpuChart.Update(_snapshot.GpuTempHistory, gpuAccent, _palette.ChartGrid, _config.HistorySize);
 
             UpdateToggleHighlights();
+        }
+
+        public static void ShowSupportDialog(bool isLight)
+        {
+            Palette pal = Palette.Create(isLight);
+
+            Window dlg = new Window();
+            dlg.Title = "Поддержать TempTray";
+            dlg.Width = 448;
+            dlg.SizeToContent = SizeToContent.Height;
+            dlg.WindowStyle = WindowStyle.None;
+            dlg.AllowsTransparency = true;
+            dlg.Background = Brushes.Transparent;
+            dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            dlg.ResizeMode = ResizeMode.NoResize;
+            dlg.Topmost = true;
+
+            Border outer = new Border();
+            outer.Margin = new Thickness(12);
+            outer.CornerRadius = new CornerRadius(12);
+            outer.Background = Theme.FreezeBrush(pal.PopupBg);
+            outer.BorderBrush = Theme.FreezeBrush(pal.PopupBorder);
+            outer.BorderThickness = new Thickness(1);
+            outer.Padding = new Thickness(18, 16, 18, 16);
+            DropShadowEffect sh = new DropShadowEffect();
+            sh.BlurRadius = 18;
+            sh.ShadowDepth = 4;
+            sh.Opacity = isLight ? 0.22 : 0.55;
+            sh.Color = Colors.Black;
+            outer.Effect = sh;
+
+            StackPanel sp = new StackPanel();
+
+            Grid hdr = new Grid();
+            hdr.Margin = new Thickness(0, 0, 0, 4);
+            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            TextBlock title = new TextBlock
+            {
+                Text = "♥  Поддержать проект",
+                FontFamily = Theme.DisplayFont,
+                FontSize = 15.0,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(pal.ValueText),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(title, 0);
+            hdr.Children.Add(title);
+
+            Button closeBtn = MakeWalletCopyButton("✕", pal, false);
+            closeBtn.Padding = new Thickness(8, 3, 8, 3);
+            closeBtn.Click += delegate { dlg.Close(); };
+            Grid.SetColumn(closeBtn, 1);
+            hdr.Children.Add(closeBtn);
+            sp.Children.Add(hdr);
+
+            TextBlock sub = new TextBlock
+            {
+                Text = "Если TempTray оказался полезен — спасибо за поддержку разработки!",
+                FontFamily = Theme.UiFont,
+                FontSize = 11.5,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = Theme.FreezeBrush(pal.MutedText),
+                Margin = new Thickness(0, 0, 0, 12)
+            };
+            sp.Children.Add(sub);
+
+            sp.Children.Add(BuildWalletRow("Solana (SOL)", "7ng6DzVquxZdhx4zDfDAM17EwQbH6FEYV8YopbLHUuEz", Color.FromRgb(0x99, 0x45, 0xFF), pal));
+            sp.Children.Add(BuildWalletRow("Tron (USDT TRC-20)", "TDuMsoWon25xuW3RCWiJfFkGNfSap4nHaZ", Color.FromRgb(0x26, 0xA1, 0x7B), pal));
+            sp.Children.Add(BuildWalletRow("GRAM (TON)", "UQDTC2KAZc65Nm2P_50RQ7AYHvhWAYZ6tjaFlkzUyJ0YIFW-", Color.FromRgb(0x38, 0xBD, 0xF8), pal));
+
+            outer.Child = sp;
+            dlg.Content = outer;
+
+            dlg.KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.Key == Key.Escape) dlg.Close();
+            };
+            dlg.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+            {
+                if (e.ButtonState == MouseButtonState.Pressed)
+                {
+                    try { dlg.DragMove(); } catch { }
+                }
+            };
+
+            dlg.ShowDialog();
+        }
+
+        private static Border BuildWalletRow(string network, string address, Color accent, Palette pal)
+        {
+            Border card = new Border();
+            card.CornerRadius = new CornerRadius(8);
+            card.Background = Theme.FreezeBrush(pal.CardBg);
+            card.BorderBrush = Theme.FreezeBrush(pal.CardBorder);
+            card.BorderThickness = new Thickness(1);
+            card.Padding = new Thickness(11, 8, 10, 8);
+            card.Margin = new Thickness(0, 0, 0, 8);
+
+            Grid g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            StackPanel left = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
+            StackPanel netRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 2) };
+            netRow.Children.Add(new Ellipse
+            {
+                Width = 6,
+                Height = 6,
+                Fill = Theme.FreezeBrush(accent),
+                Margin = new Thickness(0, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            netRow.Children.Add(new TextBlock
+            {
+                Text = network,
+                FontFamily = Theme.UiFont,
+                FontSize = 11.0,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(pal.ValueText)
+            });
+            left.Children.Add(netRow);
+
+            left.Children.Add(new TextBlock
+            {
+                Text = address,
+                FontFamily = new FontFamily("Cascadia Mono, Consolas, Segoe UI"),
+                FontSize = 10.2,
+                Foreground = Theme.FreezeBrush(pal.MutedText),
+                TextWrapping = TextWrapping.NoWrap,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            Grid.SetColumn(left, 0);
+            g.Children.Add(left);
+
+            Button copyBtn = MakeWalletCopyButton("Копировать", pal, true);
+            copyBtn.VerticalAlignment = VerticalAlignment.Center;
+            copyBtn.Click += delegate
+            {
+                try
+                {
+                    Clipboard.SetText(address);
+                    copyBtn.Content = "Скопировано ✓";
+                    System.Windows.Threading.DispatcherTimer t = new System.Windows.Threading.DispatcherTimer();
+                    t.Interval = TimeSpan.FromSeconds(1.6);
+                    t.Tick += delegate
+                    {
+                        t.Stop();
+                        copyBtn.Content = "Копировать";
+                    };
+                    t.Start();
+                }
+                catch { }
+            };
+            Grid.SetColumn(copyBtn, 1);
+            g.Children.Add(copyBtn);
+
+            card.Child = g;
+            return card;
+        }
+
+        private static Button MakeWalletCopyButton(string text, Palette pal, bool pill)
+        {
+            Button btn = new Button();
+            btn.Content = text;
+            btn.FontFamily = Theme.UiFont;
+            btn.FontSize = 10.8;
+            btn.Foreground = Theme.FreezeBrush(pal.ValueText);
+            btn.Background = Theme.FreezeBrush(pal.ButtonBg);
+            btn.BorderThickness = new Thickness(0);
+            btn.Padding = pill ? new Thickness(10, 5, 10, 5) : new Thickness(8, 3, 8, 3);
+            btn.Cursor = Cursors.Hand;
+
+            ControlTemplate tpl = new ControlTemplate(typeof(Button));
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
+            bd.Name = "bd";
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
+            bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            bd.AppendChild(cp);
+            tpl.VisualTree = bd;
+
+            Trigger tr = new Trigger { Property = Button.IsMouseOverProperty, Value = true };
+            tr.Setters.Add(new Setter(Border.BackgroundProperty, Theme.FreezeBrush(pal.ButtonHoverBg), "bd"));
+            tpl.Triggers.Add(tr);
+
+            btn.Template = tpl;
+            return btn;
         }
     }
 }
