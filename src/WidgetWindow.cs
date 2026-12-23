@@ -29,6 +29,44 @@ namespace TempTray
         private bool _wasMidDown;
         private uint _myPid;
 
+        // Cached layout/visual/chrome/tooltip states to avoid redundant WPF work on idle ticks
+        private bool _cachedSizeValid;
+        private WidgetLayoutMode _cachedSizeMode;
+        private bool _cachedSizeShowLabels;
+        private bool _cachedSizeShowDegree;
+        private Size _cachedDesiredSize;
+
+        private bool _hasRenderedState;
+        private string _lastCpuText;
+        private string _lastGpuText;
+        private Color _lastCpuAccent;
+        private Color _lastGpuAccent;
+        private Color _lastCpuValColor;
+        private Color _lastGpuValColor;
+        private WidgetLayoutMode _lastMode;
+        private bool _lastShowLabels;
+        private bool _lastShowDegree;
+        private bool _lastIsLight;
+
+        private bool _lastChromeValid;
+        private bool _lastChromeCritical;
+        private bool _lastChromeHovered;
+        private bool _lastChromePopupOpen;
+        private bool _lastChromeSubtleBg;
+        private bool _lastChromeIsLight;
+
+        private bool _lastTipValid;
+        private bool _lastTipCpuAvail;
+        private int _lastTipCpuTemp;
+        private int _lastTipCpuLoad;
+        private int _lastTipCpuPowTenths;
+        private string _lastTipCpuStatus;
+        private bool _lastTipGpuAvail;
+        private int _lastTipGpuTemp;
+        private uint _lastTipGpuLoad;
+        private int _lastTipGpuPow;
+        private string _lastTipGpuStatus;
+
         public event Action TogglePopupRequested;
         public event Action OpenPopupRequested;
         public event Action<WidgetLayoutMode> LayoutChanged;
@@ -122,7 +160,7 @@ namespace TempTray
             MouseLeftButtonUp += OnLeftClick;
             MouseRightButtonUp += OnRightClick;
 
-            RebuildVisualContent();
+            UpdateVisualContent(true);
             UpdatePillChrome();
             UpdateSizeForMode();
         }
@@ -167,7 +205,8 @@ namespace TempTray
         {
             _isLight = isLight;
             _palette = Palette.Create(isLight);
-            RebuildVisualContent();
+            _lastChromeValid = false;
+            UpdateVisualContent(true);
             UpdatePillChrome();
         }
 
@@ -180,27 +219,44 @@ namespace TempTray
         public void UpdateSnapshot(SensorSnapshot snap)
         {
             _snapshot = snap ?? new SensorSnapshot();
-            RebuildVisualContent();
+            UpdateVisualContent(false);
             UpdatePillChrome();
             UpdateTooltip();
         }
 
         public void ApplyConfigChanges()
         {
-            RebuildVisualContent();
+            _cachedSizeValid = false;
+            _lastChromeValid = false;
+            _lastTipValid = false;
+            UpdateVisualContent(true);
             UpdatePillChrome();
             UpdateSizeForMode();
+            UpdateTooltip();
         }
 
         public Size GetDesiredDipSize()
         {
             WidgetLayoutMode mode = _config.GetLayoutMode();
+            if (_cachedSizeValid &&
+                _cachedSizeMode == mode &&
+                _cachedSizeShowLabels == _config.ShowLabels &&
+                _cachedSizeShowDegree == _config.ShowDegreeSymbol)
+            {
+                return _cachedDesiredSize;
+            }
+
             double h = mode == WidgetLayoutMode.Horizontal ? 38 : 40;
 
             // Measure actual pill content dynamically so no combination of mode/labels/3-digit temps ever clips!
             // Build with worst-case width text ("100°") so width stays rock-solid without jumping.
             double measuredW = MeasureStablePillWidth(mode, _config.ShowLabels, _config.ShowDegreeSymbol, h);
-            return new Size(measuredW, h);
+            _cachedDesiredSize = new Size(measuredW, h);
+            _cachedSizeMode = mode;
+            _cachedSizeShowLabels = _config.ShowLabels;
+            _cachedSizeShowDegree = _config.ShowDegreeSymbol;
+            _cachedSizeValid = true;
+            return _cachedDesiredSize;
         }
 
         private static double MeasureStablePillWidth(WidgetLayoutMode mode, bool showLabels, bool showDegree, double height)
@@ -380,6 +436,23 @@ namespace TempTray
                 (_snapshot.CpuTempAvailable && _snapshot.CpuTempC >= _config.CriticalTemp) ||
                 (_snapshot.GpuTempAvailable && _snapshot.GpuTempC >= _config.CriticalTemp);
 
+            if (_lastChromeValid &&
+                isCritical == _lastChromeCritical &&
+                _hovered == _lastChromeHovered &&
+                _popupOpen == _lastChromePopupOpen &&
+                _config.UseSubtleBackground == _lastChromeSubtleBg &&
+                _isLight == _lastChromeIsLight)
+            {
+                return;
+            }
+
+            _lastChromeValid = true;
+            _lastChromeCritical = isCritical;
+            _lastChromeHovered = _hovered;
+            _lastChromePopupOpen = _popupOpen;
+            _lastChromeSubtleBg = _config.UseSubtleBackground;
+            _lastChromeIsLight = _isLight;
+
             if (_popupOpen)
             {
                 _pill.Background = Theme.FreezeBrush(_palette.PillActiveBg);
@@ -404,6 +477,37 @@ namespace TempTray
 
         private void UpdateTooltip()
         {
+            int cpuLoadInt = (int)Math.Round(_snapshot.CpuLoadPercent);
+            int cpuPowTenths = _snapshot.CpuPowerW > 0.1 ? (int)Math.Round(_snapshot.CpuPowerW * 10.0) : -1;
+            int gpuPowInt = _snapshot.GpuPowerW > 0.1 ? (int)Math.Round(_snapshot.GpuPowerW) : -1;
+
+            if (_lastTipValid &&
+                _lastTipCpuAvail == _snapshot.CpuTempAvailable &&
+                _lastTipCpuTemp == _snapshot.CpuTempC &&
+                _lastTipCpuLoad == cpuLoadInt &&
+                _lastTipCpuPowTenths == cpuPowTenths &&
+                string.Equals(_lastTipCpuStatus, _snapshot.CpuStatusText, StringComparison.Ordinal) &&
+                _lastTipGpuAvail == _snapshot.GpuTempAvailable &&
+                _lastTipGpuTemp == _snapshot.GpuTempC &&
+                _lastTipGpuLoad == _snapshot.GpuLoadPercent &&
+                _lastTipGpuPow == gpuPowInt &&
+                string.Equals(_lastTipGpuStatus, _snapshot.GpuStatusText, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _lastTipValid = true;
+            _lastTipCpuAvail = _snapshot.CpuTempAvailable;
+            _lastTipCpuTemp = _snapshot.CpuTempC;
+            _lastTipCpuLoad = cpuLoadInt;
+            _lastTipCpuPowTenths = cpuPowTenths;
+            _lastTipCpuStatus = _snapshot.CpuStatusText;
+            _lastTipGpuAvail = _snapshot.GpuTempAvailable;
+            _lastTipGpuTemp = _snapshot.GpuTempC;
+            _lastTipGpuLoad = _snapshot.GpuLoadPercent;
+            _lastTipGpuPow = gpuPowInt;
+            _lastTipGpuStatus = _snapshot.GpuStatusText;
+
             string loadWord = Loc.T("загрузка", "load");
             string wattUnit = Loc.T("Вт", "W");
             string noData = Loc.T("нет данных", "no data");
@@ -455,8 +559,43 @@ namespace TempTray
             return border;
         }
 
-        private void RebuildVisualContent()
+        private void UpdateVisualContent(bool force)
         {
+            Color cpuAccent = Theme.GetTempAccentColor(_snapshot.CpuTempC, _snapshot.CpuTempAvailable, _config, _palette.IsLight);
+            Color gpuAccent = Theme.GetTempAccentColor(_snapshot.GpuTempC, _snapshot.GpuTempAvailable, _config, _palette.IsLight);
+            Color cpuValColor = Theme.GetTempTextColor(_snapshot.CpuTempC, _snapshot.CpuTempAvailable, _config, _palette);
+            Color gpuValColor = Theme.GetTempTextColor(_snapshot.GpuTempC, _snapshot.GpuTempAvailable, _config, _palette);
+            string cpuText = Theme.FormatTemp(_snapshot.CpuTempC, _snapshot.CpuTempAvailable, _config.ShowDegreeSymbol);
+            string gpuText = Theme.FormatTemp(_snapshot.GpuTempC, _snapshot.GpuTempAvailable, _config.ShowDegreeSymbol);
+            WidgetLayoutMode mode = _config.GetLayoutMode();
+
+            if (!force && _hasRenderedState &&
+                cpuText == _lastCpuText &&
+                gpuText == _lastGpuText &&
+                cpuAccent == _lastCpuAccent &&
+                gpuAccent == _lastGpuAccent &&
+                cpuValColor == _lastCpuValColor &&
+                gpuValColor == _lastGpuValColor &&
+                mode == _lastMode &&
+                _config.ShowLabels == _lastShowLabels &&
+                _config.ShowDegreeSymbol == _lastShowDegree &&
+                _palette.IsLight == _lastIsLight)
+            {
+                return;
+            }
+
+            _hasRenderedState = true;
+            _lastCpuText = cpuText;
+            _lastGpuText = gpuText;
+            _lastCpuAccent = cpuAccent;
+            _lastGpuAccent = gpuAccent;
+            _lastCpuValColor = cpuValColor;
+            _lastGpuValColor = gpuValColor;
+            _lastMode = mode;
+            _lastShowLabels = _config.ShowLabels;
+            _lastShowDegree = _config.ShowDegreeSymbol;
+            _lastIsLight = _palette.IsLight;
+
             PopulateContent(_contentHost, _snapshot, _config, _palette);
         }
 

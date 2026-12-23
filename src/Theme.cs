@@ -174,56 +174,72 @@ namespace TempTray
             return r;
         }
 
+        private static readonly object _gpuGeoLock = new object();
+        private static Geometry _gpuGeometry;
+
+        private static Geometry GetGpuGeometry()
+        {
+            if (_gpuGeometry != null) return _gpuGeometry;
+            lock (_gpuGeoLock)
+            {
+                if (_gpuGeometry != null) return _gpuGeometry;
+
+                // Iconic NVIDIA RTX Founders Edition X-frame dual-turbine silhouette with true transparent cutouts
+                Geometry g = new RectangleGeometry(new Rect(0.5, 1.0, 29.0, 12.6), 2.3, 2.3);
+                g = Geometry.Combine(g, new EllipseGeometry(new Point(6.6, 7.3), 4.7, 4.7), GeometryCombineMode.Exclude, null);
+                g = Geometry.Combine(g, new EllipseGeometry(new Point(23.4, 7.3), 4.7, 4.7), GeometryCombineMode.Exclude, null);
+
+                // Signature hourglass X-frame lines
+                Pen xPen = new Pen(Brushes.Black, 1.25);
+                xPen.Freeze();
+                g = Geometry.Combine(g, Geometry.Parse("M11.6,0.2 L18.4,14.4").GetWidenedPathGeometry(xPen), GeometryCombineMode.Exclude, null);
+                g = Geometry.Combine(g, Geometry.Parse("M18.4,0.2 L11.6,14.4").GetWidenedPathGeometry(xPen), GeometryCombineMode.Exclude, null);
+
+                // Hubs + 6 curved turbine blades in each fan
+                Pen bPen = new Pen(Brushes.Black, 0.85);
+                bPen.StartLineCap = PenLineCap.Round;
+                bPen.EndLineCap = PenLineCap.Round;
+                bPen.Freeze();
+                double[] centers = new double[] { 6.6, 23.4 };
+                for (int cIdx = 0; cIdx < centers.Length; cIdx++)
+                {
+                    double cx = centers[cIdx];
+                    g = Geometry.Combine(g, new EllipseGeometry(new Point(cx, 7.3), 1.45, 1.45), GeometryCombineMode.Union, null);
+                    for (int i = 0; i < 6; i++)
+                    {
+                        double a0 = i * 60.0 * Math.PI / 180.0;
+                        double aM = (i * 60.0 + 28.0) * Math.PI / 180.0;
+                        double a1 = (i * 60.0 + 46.0) * Math.PI / 180.0;
+                        PathFigure pf = new PathFigure(
+                            new Point(cx + 1.25 * Math.Cos(a0), 7.3 + 1.25 * Math.Sin(a0)),
+                            new PathSegment[]
+                            {
+                                new QuadraticBezierSegment(
+                                    new Point(cx + 3.2 * Math.Cos(aM), 7.3 + 3.2 * Math.Sin(aM)),
+                                    new Point(cx + 4.75 * Math.Cos(a1), 7.3 + 4.75 * Math.Sin(a1)),
+                                    true)
+                            },
+                            false);
+                        PathGeometry pg = new PathGeometry(new PathFigure[] { pf });
+                        g = Geometry.Combine(g, pg.GetWidenedPathGeometry(bPen), GeometryCombineMode.Union, null);
+                    }
+                }
+
+                // Bottom PCIe connector tabs
+                g = Geometry.Combine(g, new RectangleGeometry(new Rect(4.2, 14.3, 6.2, 1.5), 0.4, 0.4), GeometryCombineMode.Union, null);
+                g = Geometry.Combine(g, new RectangleGeometry(new Rect(11.6, 14.3, 2.6, 1.5), 0.4, 0.4), GeometryCombineMode.Union, null);
+                g.Freeze();
+
+                _gpuGeometry = g;
+                return _gpuGeometry;
+            }
+        }
+
         public static FrameworkElement CreateGpuIcon(double size, Color color)
         {
-            // Iconic NVIDIA RTX Founders Edition X-frame dual-turbine silhouette with true transparent cutouts
-            Brush br = FreezeBrush(color);
-            Geometry g = new RectangleGeometry(new Rect(0.5, 1.0, 29.0, 12.6), 2.3, 2.3);
-            g = Geometry.Combine(g, new EllipseGeometry(new Point(6.6, 7.3), 4.7, 4.7), GeometryCombineMode.Exclude, null);
-            g = Geometry.Combine(g, new EllipseGeometry(new Point(23.4, 7.3), 4.7, 4.7), GeometryCombineMode.Exclude, null);
-
-            // Signature hourglass X-frame lines
-            Pen xPen = new Pen(br, 1.25);
-            g = Geometry.Combine(g, Geometry.Parse("M11.6,0.2 L18.4,14.4").GetWidenedPathGeometry(xPen), GeometryCombineMode.Exclude, null);
-            g = Geometry.Combine(g, Geometry.Parse("M18.4,0.2 L11.6,14.4").GetWidenedPathGeometry(xPen), GeometryCombineMode.Exclude, null);
-
-            // Hubs + 6 curved turbine blades in each fan
-            Pen bPen = new Pen(br, 0.85);
-            bPen.StartLineCap = PenLineCap.Round;
-            bPen.EndLineCap = PenLineCap.Round;
-            double[] centers = new double[] { 6.6, 23.4 };
-            for (int cIdx = 0; cIdx < centers.Length; cIdx++)
-            {
-                double cx = centers[cIdx];
-                g = Geometry.Combine(g, new EllipseGeometry(new Point(cx, 7.3), 1.45, 1.45), GeometryCombineMode.Union, null);
-                for (int i = 0; i < 6; i++)
-                {
-                    double a0 = i * 60.0 * Math.PI / 180.0;
-                    double aM = (i * 60.0 + 28.0) * Math.PI / 180.0;
-                    double a1 = (i * 60.0 + 46.0) * Math.PI / 180.0;
-                    PathFigure pf = new PathFigure(
-                        new Point(cx + 1.25 * Math.Cos(a0), 7.3 + 1.25 * Math.Sin(a0)),
-                        new PathSegment[]
-                        {
-                            new QuadraticBezierSegment(
-                                new Point(cx + 3.2 * Math.Cos(aM), 7.3 + 3.2 * Math.Sin(aM)),
-                                new Point(cx + 4.75 * Math.Cos(a1), 7.3 + 4.75 * Math.Sin(a1)),
-                                true)
-                        },
-                        false);
-                    PathGeometry pg = new PathGeometry(new PathFigure[] { pf });
-                    g = Geometry.Combine(g, pg.GetWidenedPathGeometry(bPen), GeometryCombineMode.Union, null);
-                }
-            }
-
-            // Bottom PCIe connector tabs
-            g = Geometry.Combine(g, new RectangleGeometry(new Rect(4.2, 14.3, 6.2, 1.5), 0.4, 0.4), GeometryCombineMode.Union, null);
-            g = Geometry.Combine(g, new RectangleGeometry(new Rect(11.6, 14.3, 2.6, 1.5), 0.4, 0.4), GeometryCombineMode.Union, null);
-            g.Freeze();
-
             Path p = new Path();
-            p.Data = g;
-            p.Fill = br;
+            p.Data = GetGpuGeometry();
+            p.Fill = FreezeBrush(color);
 
             Canvas c = new Canvas();
             c.Width = 30;
