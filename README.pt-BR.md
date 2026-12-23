@@ -59,7 +59,7 @@ Por ser gratuito, open-source e ainda sem certificado comercial Authenticode, us
 
 ## Desinstalação
 
-Clique direito no widget → **Uninstall TempTray…**, ou em **Configurações do Windows → Aplicativos → TempTray** (ou `Uninstall.ps1`).
+Em **Configurações do Windows → Aplicativos → TempTray** ou **Painel de Controle → Programas e Recursos → TempTray** (também `Uninstall.ps1`).
 
 ## Compilar do código-fonte
 

@@ -59,7 +59,7 @@ Al ser una aplicación gratuita de código abierto sin certificado comercial Aut
 
 ## Desinstalación
 
-Clic derecho en el widget → **Uninstall TempTray…**, o desde **Configuración de Windows → Aplicaciones → TempTray** (o `Uninstall.ps1`).
+Desde **Configuración de Windows → Aplicaciones → TempTray** o **Panel de control → Programas y características → TempTray** (también `Uninstall.ps1`).
 
 ## Compilar desde el código fuente
 

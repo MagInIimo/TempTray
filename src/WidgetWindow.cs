@@ -41,7 +41,6 @@ namespace TempTray
         public event Action ToggleAutostartRequested;
         public event Action<string> LanguageChanged;
         public event Action ElevateRequested;
-        public event Action UninstallRequested;
         public event Action ExitRequested;
         public event Action TaskbarRecreated;
         public event Action ThemeChanged;
@@ -776,10 +775,6 @@ namespace TempTray
             }
 
             menu.Items.Add(MakeSeparator(_palette));
-
-            MenuItem uninstallItem = MakeMenuItem(Loc.T("Удалить TempTray…", "Uninstall TempTray…"), false, false, _palette);
-            uninstallItem.Click += delegate { if (UninstallRequested != null) UninstallRequested(); };
-            menu.Items.Add(uninstallItem);
 
             MenuItem exitItem = MakeMenuItem(Loc.T("Выход", "Exit"), false, false, _palette);
             exitItem.Click += delegate { if (ExitRequested != null) ExitRequested(); };

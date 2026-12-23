@@ -64,6 +64,7 @@ namespace TempTray
                 {
                     if (HardwareMonitor.CheckIsElevated())
                     {
+                        Loc.SetLanguage(AppConfig.Load().Language);
                         SelfSetup.UninstallAndExit(null);
                         return 0;
                     }
@@ -519,28 +520,6 @@ namespace TempTray
                 }
             };
             _widget.ElevateRequested += RunElevatedSetupOrRelaunch;
-            _widget.UninstallRequested += delegate
-            {
-                if (_monitor.IsElevated)
-                {
-                    SelfSetup.UninstallAndExit(ShutdownApp);
-                }
-                else
-                {
-                    try
-                    {
-                        string instUn = System.IO.Path.Combine(SelfSetup.GetInstallDir(), "Uninstall.ps1");
-                        if (File.Exists(instUn))
-                        {
-                            ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + instUn + "\"");
-                            psi.UseShellExecute = true;
-                            psi.Verb = "runas";
-                            Process.Start(psi);
-                        }
-                    }
-                    catch { }
-                }
-            };
             _widget.ExitRequested += ShutdownApp;
             _widget.TaskbarRecreated += delegate { UpdatePositionAndZOrder(true); };
             _widget.ThemeChanged += delegate { _popup.SetTheme(TaskbarInterop.IsSystemLightTheme()); };

@@ -64,7 +64,7 @@ You can verify safety anytime:
 
 ## Uninstall
 
-Right-click the widget → **Uninstall TempTray…**, or use **Windows Settings → Apps → Installed apps → TempTray** (or `Uninstall.ps1`).
+Use **Windows Settings → Apps → Installed apps → TempTray** or **Control Panel → Programs and Features → TempTray** (also `Uninstall.ps1`).
 
 ## Build from source
 

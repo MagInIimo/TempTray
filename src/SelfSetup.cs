@@ -307,7 +307,7 @@ namespace TempTray
 
             TextBlock title = new TextBlock
             {
-                Text = Loc.T("Установка TempTray v1.3.0", "TempTray v1.3.0 Setup"),
+                Text = Loc.T("Установка TempTray v1.3.1", "TempTray v1.3.1 Setup"),
                 FontFamily = Theme.DisplayFont,
                 FontSize = 15.5,
                 FontWeight = FontWeights.SemiBold,
@@ -588,7 +588,7 @@ namespace TempTray
                     ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
                     using (WebClient wc = new WebClient())
                     {
-                        wc.Headers.Add("User-Agent", "TempTray/1.3.0");
+                        wc.Headers.Add("User-Agent", "TempTray/1.3.1");
                         wc.DownloadFile("https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe", tempSetup);
                     }
 
@@ -658,12 +658,14 @@ namespace TempTray
                 {
                     if (key == null) return;
                     key.SetValue("DisplayName", "TempTray");
-                    key.SetValue("DisplayVersion", "1.3.0");
+                    key.SetValue("DisplayVersion", "1.3.1");
                     key.SetValue("Publisher", "MagInIimo");
                     key.SetValue("DisplayIcon", exePath + ",0");
                     key.SetValue("InstallLocation", installDir);
+                    key.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"));
                     key.SetValue("UninstallString", "\"" + exePath + "\" --uninstall");
                     key.SetValue("URLInfoAbout", "https://github.com/MagInIimo/TempTray");
+                    key.SetValue("HelpLink", "https://github.com/MagInIimo/TempTray");
                     key.SetValue("NoModify", 1, Microsoft.Win32.RegistryValueKind.DWord);
                     key.SetValue("NoRepair", 1, Microsoft.Win32.RegistryValueKind.DWord);
                     try
@@ -694,16 +696,83 @@ namespace TempTray
             catch { }
         }
 
+        private static bool ShowUninstallConfirmDialog()
+        {
+            bool confirmed = false;
+
+            Window dlg = new Window();
+            dlg.Title = Loc.T("Удаление TempTray", "Uninstall TempTray");
+            dlg.Width = 400;
+            dlg.SizeToContent = SizeToContent.Height;
+            dlg.WindowStyle = WindowStyle.None;
+            dlg.AllowsTransparency = true;
+            dlg.Background = Brushes.Transparent;
+            dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            dlg.ResizeMode = ResizeMode.NoResize;
+            dlg.Topmost = true;
+            dlg.ShowInTaskbar = true;
+
+            Border outer = MakeDialogOuter();
+            StackPanel sp = new StackPanel();
+
+            sp.Children.Add(new TextBlock
+            {
+                Text = Loc.T("Удалить TempTray?", "Uninstall TempTray?"),
+                FontFamily = Theme.DisplayFont,
+                FontSize = 15.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(Color.FromRgb(0xF3, 0xF4, 0xF6)),
+                Margin = new Thickness(0, 0, 0, 6)
+            });
+
+            sp.Children.Add(new TextBlock
+            {
+                Text = Loc.T(
+                    "TempTray будет удалён из Program Files, меню «Пуск», «Установленных приложений» и автозапуска.\n\nОбщий драйвер PawnIO останется, так как его могут использовать другие программы.",
+                    "TempTray will be removed from Program Files, Start Menu, Installed apps, and startup.\n\nThe shared PawnIO driver will remain installed for other apps."),
+                FontFamily = Theme.UiFont,
+                FontSize = 12.0,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = Theme.FreezeBrush(Color.FromRgb(0xB4, 0xBA, 0xC6)),
+                Margin = new Thickness(0, 0, 0, 14)
+            });
+
+            Grid btns = new Grid();
+            btns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            btns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            btns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            Button cancelBtn = MakeDialogButton(Loc.T("Отмена", "Cancel"), false);
+            cancelBtn.Margin = new Thickness(0, 0, 8, 0);
+            cancelBtn.Click += delegate { dlg.Close(); };
+            Grid.SetColumn(cancelBtn, 1);
+            btns.Children.Add(cancelBtn);
+
+            Button okBtn = MakeDialogButton(Loc.T("Удалить", "Uninstall"), true);
+            okBtn.Background = Theme.FreezeBrush(Color.FromRgb(0xDC, 0x26, 0x26));
+            okBtn.Click += delegate
+            {
+                confirmed = true;
+                dlg.Close();
+            };
+            Grid.SetColumn(okBtn, 2);
+            btns.Children.Add(okBtn);
+
+            sp.Children.Add(btns);
+            outer.Child = sp;
+            dlg.Content = outer;
+            dlg.Loaded += delegate { dlg.Activate(); };
+            dlg.KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.Key == Key.Escape) dlg.Close();
+            };
+            dlg.ShowDialog();
+            return confirmed;
+        }
+
         public static void UninstallAndExit(Action shutdownCallback)
         {
-            MessageBoxResult res = MessageBox.Show(
-                Loc.T(
-                    "Удалить TempTray из системы и убрать из автозапуска?\n\n(Общий драйвер PawnIO останется, так как его могут использовать другие программы.)",
-                    "Uninstall TempTray and remove it from startup?\n\n(The shared PawnIO driver will remain installed for other apps.)"),
-                Loc.T("Удаление TempTray", "Uninstall TempTray"),
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
-            if (res != MessageBoxResult.Yes) return;
+            if (!ShowUninstallConfirmDialog()) return;
 
             StopOtherInstances(Process.GetCurrentProcess().Id);
 
@@ -714,8 +783,10 @@ namespace TempTray
             string installDir = GetInstallDir();
             try
             {
-                string cmdArgs = "/c ping -n 2 127.0.0.1 >nul & rmdir /s /q \"" + installDir + "\"";
+                // Run from System32 so cmd.exe doesn't lock C:\Program Files\TempTray while deleting it
+                string cmdArgs = "/c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"" + installDir + "\"";
                 ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", cmdArgs);
+                psi.WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
                 psi.CreateNoWindow = true;
                 psi.UseShellExecute = false;
                 psi.WindowStyle = ProcessWindowStyle.Hidden;
