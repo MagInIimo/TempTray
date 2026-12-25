@@ -30,6 +30,7 @@ namespace TempTray
         public double CpuClockGhz { get; set; }
         public string CpuStatusText { get; set; }
         public bool CpuNeedsAdmin { get; set; }
+        public bool CpuNeedsPawnIo { get; set; }
         public bool PawnIoReady { get; set; }
         public string CpuDiagnostic { get; set; }
 
@@ -912,6 +913,7 @@ namespace TempTray
                     snap.CpuTempAvailable = false;
                     snap.CpuStatusText = _pawnIoError;
                     snap.CpuNeedsAdmin = (!_isElevated && _pawnIoError.Contains("прав"));
+                    snap.CpuNeedsPawnIo = (!snap.CpuNeedsAdmin && !SelfSetup.IsPawnIoPresent());
                     snap.CpuDiagnostic = _pawnIoError;
                 }
 

@@ -642,6 +642,20 @@ namespace TempTray
             _popup.ResetMinMaxRequested += ResetMinMax;
             _popup.ToggleAutostartRequested += ToggleAutostart;
             _popup.ElevateRequested += RunElevatedSetupOrRelaunch;
+            _popup.InstallPawnIoRequested += delegate
+            {
+                _popup.ClosePopup();
+                try
+                {
+                    string exe = Process.GetCurrentProcess().MainModule.FileName;
+                    ProcessStartInfo psi = new ProcessStartInfo(exe, "--setup");
+                    psi.UseShellExecute = true;
+                    if (!HardwareMonitor.CheckIsElevated())
+                        psi.Verb = "runas";
+                    Process.Start(psi);
+                }
+                catch { }
+            };
             _popup.ExitRequested += ShutdownApp;
             _popup.IsVisibleChanged += delegate { _widget.SetPopupOpen(_popup.IsVisible); };
         }

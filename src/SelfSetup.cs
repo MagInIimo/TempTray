@@ -102,6 +102,7 @@ namespace TempTray
             }
 
             bool needsReboot = false;
+            bool pawnInstallFailed = false;
             string setupError = null;
 
             Window win = new Window();
@@ -210,6 +211,8 @@ namespace TempTray
                         {
                             setStatus(Loc.T("Проверка драйвера датчиков PawnIO…", "Checking PawnIO sensor driver…"));
                             EnsurePawnIoInstalled(setStatus, out needsReboot);
+                            if (!IsPawnIoPresent() && !needsReboot)
+                                pawnInstallFailed = true;
                         }
                         else if (IsPawnIoPresent())
                         {
@@ -273,11 +276,26 @@ namespace TempTray
             if (needsReboot)
             {
                 MessageBox.Show(
-                    "TempTray установлен и уже показывает температуру видеокарты.\n\n" +
-                    "Для активации драйвера PawnIO (точная температура процессора) один раз перезагрузите ПК.",
+                    Loc.T(
+                        "TempTray установлен и уже показывает температуру видеокарты.\n\nДля активации драйвера PawnIO (точная температура процессора) один раз перезагрузите ПК.",
+                        "TempTray is installed and already shows GPU temperature.\n\nPlease reboot once to activate the PawnIO driver for CPU temperatures."),
                     "TempTray",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
+            }
+            else if (pawnInstallFailed)
+            {
+                MessageBoxResult r = MessageBox.Show(
+                    Loc.T(
+                        "TempTray установлен, но автоматически установить драйвер PawnIO не удалось.\n\nБез PawnIO будет показываться только видеокарта. Открыть официальный сайт pawnio.eu для ручной установки?",
+                        "TempTray is installed, but the PawnIO driver could not be installed automatically.\n\nWithout PawnIO only GPU temperature is shown. Open pawnio.eu to install it manually?"),
+                    "TempTray",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning);
+                if (r == MessageBoxResult.Yes)
+                {
+                    try { Process.Start(new ProcessStartInfo("https://pawnio.eu/") { UseShellExecute = true }); } catch { }
+                }
             }
 
             return launchedInstalled ? 0 : 1;
@@ -305,7 +323,7 @@ namespace TempTray
 
             TextBlock title = new TextBlock
             {
-                Text = Loc.T("Установка TempTray v1.3.7", "TempTray v1.3.7 Setup"),
+                Text = Loc.T("Установка TempTray v1.3.8", "TempTray v1.3.8 Setup"),
                 FontFamily = Theme.DisplayFont,
                 FontSize = 15.5,
                 FontWeight = FontWeights.SemiBold,
@@ -507,10 +525,48 @@ namespace TempTray
 
         public static bool IsPawnIoPresent()
         {
+            // Require BOTH PawnIOLib.dll AND a healthy (non-deleted, non-disabled, existing .sys) PawnIO kernel service.
+            // Checking with OR previously tricked setup into skipping PawnIO reinstall if a stale file/service remained!
             string dll = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"PawnIO\PawnIOLib.dll");
-            if (File.Exists(dll)) return true;
+            if (!File.Exists(dll))
+                return false;
+
             try
             {
+                using (Microsoft.Win32.RegistryKey key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                    @"SYSTEM\CurrentControlSet\Services\PawnIO"))
+                {
+                    if (key == null)
+                        return false;
+
+                    object delFlag = key.GetValue("DeleteFlag");
+                    if (delFlag != null && Convert.ToInt32(delFlag) != 0)
+                        return false;
+
+                    object startVal = key.GetValue("Start");
+                    if (startVal != null && Convert.ToInt32(startVal) == 4) // SERVICE_DISABLED
+                        return false;
+
+                    string imgPath = key.GetValue("ImagePath") as string;
+                    if (string.IsNullOrWhiteSpace(imgPath))
+                        return false;
+
+                    string resolved = imgPath.Trim().Trim('"');
+                    if (resolved.StartsWith(@"\??\", StringComparison.Ordinal))
+                        resolved = resolved.Substring(4);
+                    else if (resolved.StartsWith(@"\SystemRoot\", StringComparison.OrdinalIgnoreCase))
+                        resolved = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                            resolved.Substring(12));
+                    else if (!Path.IsPathRooted(resolved))
+                        resolved = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                            resolved);
+
+                    if (!File.Exists(resolved))
+                        return false;
+                }
+
                 using (ServiceController sc = new ServiceController("PawnIO"))
                 {
                     ServiceControllerStatus st = sc.Status;
@@ -553,7 +609,7 @@ namespace TempTray
             bool installed = false;
             try
             {
-                setStatus("Установка PawnIO через winget…");
+                setStatus(Loc.T("Установка PawnIO через winget…", "Installing PawnIO via winget…"));
                 ProcessStartInfo psi = new ProcessStartInfo(
                     "winget.exe",
                     "install -e --id namazso.PawnIO --accept-package-agreements --accept-source-agreements");
@@ -564,7 +620,8 @@ namespace TempTray
                     if (p != null)
                     {
                         p.WaitForExit(120000);
-                        if (p.ExitCode == 0 || IsPawnIoPresent())
+                        // Verify PawnIO actually exists afterwards — winget can return 0 when cache is stale!
+                        if (IsPawnIoPresent())
                             installed = true;
                         else if (p.ExitCode == 3010)
                         {
@@ -582,17 +639,17 @@ namespace TempTray
                 string tempSetup = Path.Combine(Path.GetTempPath(), "PawnIO_setup_" + Guid.NewGuid().ToString("N") + ".exe");
                 try
                 {
-                    setStatus("Скачивание PawnIO с github.com/namazso/PawnIO.Setup…");
+                    setStatus(Loc.T("Скачивание PawnIO с github.com/namazso/PawnIO.Setup…", "Downloading PawnIO from GitHub…"));
                     ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
                     using (WebClient wc = new WebClient())
                     {
-                        wc.Headers.Add("User-Agent", "TempTray/1.3.7");
+                        wc.Headers.Add("User-Agent", "TempTray/1.3.8");
                         wc.DownloadFile("https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe", tempSetup);
                     }
 
                     if (File.Exists(tempSetup) && new FileInfo(tempSetup).Length > 100 * 1024)
                     {
-                        setStatus("Установка драйвера PawnIO…");
+                        setStatus(Loc.T("Установка драйвера PawnIO…", "Installing PawnIO driver…"));
                         ProcessStartInfo psi = new ProcessStartInfo(tempSetup, "-install -silent");
                         psi.UseShellExecute = false;
                         psi.CreateNoWindow = true;
@@ -601,7 +658,7 @@ namespace TempTray
                             if (p != null)
                             {
                                 p.WaitForExit(120000);
-                                if (p.ExitCode == 0) installed = true;
+                                if (IsPawnIoPresent()) installed = true;
                                 else if (p.ExitCode == 3010) { installed = true; needsReboot = true; }
                             }
                         }
@@ -656,7 +713,7 @@ namespace TempTray
                 {
                     if (key == null) return;
                     key.SetValue("DisplayName", "TempTray");
-                    key.SetValue("DisplayVersion", "1.3.7");
+                    key.SetValue("DisplayVersion", "1.3.8");
                     key.SetValue("Publisher", "MagInIimo");
                     key.SetValue("DisplayIcon", exePath + ",0");
                     key.SetValue("InstallLocation", installDir);

@@ -34,6 +34,9 @@ namespace TempTray
         private SparklineGraph _cpuLoadChart;
         private TextBlock _cpuTempRangeText;
         private Border _cpuAdminBanner;
+        private TextBlock _cpuBannerText;
+        private Button _cpuBannerBtn;
+        private bool _bannerIsPawnIo;
         private UniformGrid _cpuCoresGrid;
         private TextBlock _cpuCoresHeader;
 
@@ -82,6 +85,7 @@ namespace TempTray
         public event Action ResetMinMaxRequested;
         public event Action ToggleAutostartRequested;
         public event Action ElevateRequested;
+        public event Action InstallPawnIoRequested;
         public event Action ExitRequested;
 
         public PopupWindow(AppConfig config)
@@ -505,7 +509,7 @@ namespace TempTray
             Grid bannerGrid = new Grid();
             bannerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             bannerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            TextBlock bannerTxt = new TextBlock
+            _cpuBannerText = new TextBlock
             {
                 Text = Loc.T("Для точной температуры CPU нужны права администратора (PawnIO).", "Administrator rights are required for CPU temperature (PawnIO)."),
                 FontFamily = Theme.UiFont,
@@ -514,14 +518,24 @@ namespace TempTray
                 Foreground = Theme.FreezeBrush(_isLight ? Color.FromRgb(0x92, 0x40, 0x0E) : Color.FromRgb(0xFD, 0xE6, 0x8A)),
                 VerticalAlignment = VerticalAlignment.Center
             };
-            Grid.SetColumn(bannerTxt, 0);
-            bannerGrid.Children.Add(bannerTxt);
-            Button elevBtn = MakeSmallButton(Loc.T("Включить", "Enable"));
-            elevBtn.Margin = new Thickness(8, 0, 0, 0);
-            elevBtn.VerticalAlignment = VerticalAlignment.Center;
-            elevBtn.Click += delegate { if (ElevateRequested != null) ElevateRequested(); };
-            Grid.SetColumn(elevBtn, 1);
-            bannerGrid.Children.Add(elevBtn);
+            Grid.SetColumn(_cpuBannerText, 0);
+            bannerGrid.Children.Add(_cpuBannerText);
+            _cpuBannerBtn = MakeSmallButton(Loc.T("Включить", "Enable"));
+            _cpuBannerBtn.Margin = new Thickness(8, 0, 0, 0);
+            _cpuBannerBtn.VerticalAlignment = VerticalAlignment.Center;
+            _cpuBannerBtn.Click += delegate
+            {
+                if (_bannerIsPawnIo)
+                {
+                    if (InstallPawnIoRequested != null) InstallPawnIoRequested();
+                }
+                else
+                {
+                    if (ElevateRequested != null) ElevateRequested();
+                }
+            };
+            Grid.SetColumn(_cpuBannerBtn, 1);
+            bannerGrid.Children.Add(_cpuBannerBtn);
             _cpuAdminBanner.Child = bannerGrid;
             sp.Children.Add(_cpuAdminBanner);
 
@@ -1167,9 +1181,27 @@ namespace TempTray
             if (_cpuTempRangeText != null) _cpuTempRangeText.Text = FormatTempRange(_snapshot.CpuTempHistory);
             if (_cpuLoadChart != null) _cpuLoadChart.Update(_snapshot.CpuLoadHistory, loadChartColor, _palette.ChartGrid, _config.HistorySize, true, 0f, 100f);
 
-            _cpuAdminBanner.Visibility = (!_snapshot.CpuTempAvailable && _snapshot.CpuNeedsAdmin)
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+            if (!_snapshot.CpuTempAvailable && (_snapshot.CpuNeedsAdmin || _snapshot.CpuNeedsPawnIo))
+            {
+                _bannerIsPawnIo = !_snapshot.CpuNeedsAdmin && _snapshot.CpuNeedsPawnIo;
+                if (_cpuBannerText != null)
+                {
+                    _cpuBannerText.Text = _bannerIsPawnIo
+                        ? Loc.T("Драйвер датчиков PawnIO не найден — без него температура CPU недоступна.", "PawnIO sensor driver is missing — CPU temperature is unavailable without it.")
+                        : Loc.T("Для точной температуры CPU нужны права администратора (PawnIO).", "Administrator rights are required for CPU temperature (PawnIO).");
+                }
+                if (_cpuBannerBtn != null)
+                {
+                    _cpuBannerBtn.Content = _bannerIsPawnIo
+                        ? Loc.T("Установить", "Install")
+                        : Loc.T("Включить", "Enable");
+                }
+                _cpuAdminBanner.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                _cpuAdminBanner.Visibility = Visibility.Collapsed;
+            }
 
             // Core / CCD grid
             if (_snapshot.CpuCoreTempsC != null && _snapshot.CpuCoreTempsC.Length > 0 && _snapshot.CpuTempAvailable)
