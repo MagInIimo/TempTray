@@ -45,6 +45,13 @@ namespace TempTray
                 {
                     return RunDiagnostics();
                 }
+                if (cmd == "--check-update")
+                {
+                    string tag, url;
+                    bool hasUpd = UpdateChecker.TryCheckLatest(out tag, out url);
+                    Console.WriteLine("Current: v" + UpdateChecker.GetCurrentVersionString() + " | UpdateAvailable: " + hasUpd + (hasUpd ? (" | Latest: " + tag + " | " + url) : ""));
+                    return 0;
+                }
                 if (cmd == "--preview" && args.Length >= 2)
                 {
                     return RenderPreviews(args[1]);
@@ -420,6 +427,7 @@ namespace TempTray
         private WidgetWindow _widget;
         private PopupWindow _popup;
         private Timer _pollTimer;
+        private Timer _updateTimer;
         private DispatcherTimer _positionTimer;
         private DispatcherTimer _delayedSyncTimer;
         private TaskbarInterop.WinEventDelegate _winEventDelegate;
@@ -488,6 +496,7 @@ namespace TempTray
             });
 
             _pollTimer = new Timer(OnPollTick, null, _config.IntervalMs, _config.IntervalMs);
+            _updateTimer = new Timer(OnUpdateCheckTick, null, 15000, 6 * 60 * 60 * 1000);
 
             _positionTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher);
             _positionTimer.Interval = TimeSpan.FromMilliseconds(300);
@@ -586,9 +595,25 @@ namespace TempTray
             };
             _widget.ToggleBackgroundRequested += delegate
             {
-                _config.UseSubtleBackground = !_config.UseSubtleBackground;
+                bool next = _config.GetEffectivePillStyle() == "transparent";
+                _config.UseSubtleBackground = next;
+                _config.PillStyle = next ? "subtle" : "transparent";
                 _config.Save();
                 _widget.ApplyConfigChanges();
+            };
+            _widget.PillStyleChanged += delegate(string style)
+            {
+                _config.PillStyle = style;
+                _config.UseSubtleBackground = (style != "transparent");
+                _config.Save();
+                _widget.ApplyConfigChanges();
+            };
+            _widget.CustomPillColorRequested += delegate
+            {
+                if (WidgetWindow.ShowCustomPillColorDialog(_config, TaskbarInterop.IsSystemLightTheme()))
+                {
+                    _widget.ApplyConfigChanges();
+                }
             };
             _widget.ToggleFullscreenHideRequested += delegate
             {
@@ -691,6 +716,21 @@ namespace TempTray
             if (_pollTimer != null)
                 _pollTimer.Change(0, ms);
             _popup.UpdateToggleHighlights();
+        }
+
+        private void OnUpdateCheckTick(object state)
+        {
+            if (_shuttingDown) return;
+            string tag, url;
+            if (UpdateChecker.TryCheckLatest(out tag, out url))
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+                {
+                    if (_shuttingDown) return;
+                    if (_popup != null) _popup.SetAvailableUpdate(tag, url);
+                    if (_widget != null) _widget.SetAvailableUpdate(tag);
+                }));
+            }
         }
 
         private void ResetMinMax()
@@ -978,6 +1018,7 @@ namespace TempTray
             try { if (_fgHook != IntPtr.Zero) { TaskbarInterop.UnhookWinEvent(_fgHook); _fgHook = IntPtr.Zero; } } catch { }
             try { if (_minHook != IntPtr.Zero) { TaskbarInterop.UnhookWinEvent(_minHook); _minHook = IntPtr.Zero; } } catch { }
             try { if (_positionTimer != null) _positionTimer.Stop(); } catch { }
+            try { if (_updateTimer != null) _updateTimer.Dispose(); } catch { }
             try { if (_pollTimer != null) _pollTimer.Dispose(); } catch { }
             try { if (_exitWaitReg != null) _exitWaitReg.Unregister(null); } catch { }
             try { if (_exitEvent != null) _exitEvent.Close(); } catch { }

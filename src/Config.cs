@@ -24,6 +24,10 @@ namespace TempTray
         public int HotTemp { get; set; }
         public int CriticalTemp { get; set; }
         public bool UseSubtleBackground { get; set; }
+        public string PillStyle { get; set; }
+        public string PillCustomColor { get; set; }
+        public int PillCustomOpacity { get; set; }
+        public bool PillShowBorder { get; set; }
         public int HistorySize { get; set; }
         public string Language { get; set; }
 
@@ -39,8 +43,34 @@ namespace TempTray
             HotTemp = 82;
             CriticalTemp = 90;
             UseSubtleBackground = true;
+            PillStyle = "subtle";
+            PillCustomColor = "#181A20";
+            PillCustomOpacity = 70;
+            PillShowBorder = true;
             HistorySize = 60;
             Language = "auto";
+        }
+
+        public string GetEffectivePillStyle()
+        {
+            string s = (PillStyle ?? "").ToLowerInvariant();
+            if (s == "transparent" || s == "subtle" || s == "dark" || s == "light" || s == "custom")
+                return s;
+            return UseSubtleBackground ? "subtle" : "transparent";
+        }
+
+        public static bool TryParseHexRgb(string hex, out System.Windows.Media.Color color)
+        {
+            color = System.Windows.Media.Color.FromRgb(0x18, 0x1A, 0x20);
+            if (string.IsNullOrWhiteSpace(hex)) return false;
+            string s = hex.Trim().TrimStart('#');
+            if (s.Length != 6) return false;
+            byte r, g, b;
+            if (!byte.TryParse(s.Substring(0, 2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out r)) return false;
+            if (!byte.TryParse(s.Substring(2, 2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out g)) return false;
+            if (!byte.TryParse(s.Substring(4, 2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out b)) return false;
+            color = System.Windows.Media.Color.FromRgb(r, g, b);
+            return true;
         }
 
         public WidgetLayoutMode GetLayoutMode()
@@ -108,6 +138,21 @@ namespace TempTray
                     cfg.CriticalTemp = Convert.ToInt32(dict["CriticalTemp"]);
                 if (dict.ContainsKey("UseSubtleBackground") && dict["UseSubtleBackground"] != null)
                     cfg.UseSubtleBackground = Convert.ToBoolean(dict["UseSubtleBackground"]);
+                if (dict.ContainsKey("PillStyle") && dict["PillStyle"] != null)
+                    cfg.PillStyle = Convert.ToString(dict["PillStyle"]);
+                else
+                    cfg.PillStyle = cfg.UseSubtleBackground ? "subtle" : "transparent";
+                if (dict.ContainsKey("PillCustomColor") && dict["PillCustomColor"] != null)
+                    cfg.PillCustomColor = Convert.ToString(dict["PillCustomColor"]);
+                if (dict.ContainsKey("PillCustomOpacity") && dict["PillCustomOpacity"] != null)
+                {
+                    int op = Convert.ToInt32(dict["PillCustomOpacity"]);
+                    if (op < 0) op = 0;
+                    if (op > 100) op = 100;
+                    cfg.PillCustomOpacity = op;
+                }
+                if (dict.ContainsKey("PillShowBorder") && dict["PillShowBorder"] != null)
+                    cfg.PillShowBorder = Convert.ToBoolean(dict["PillShowBorder"]);
                 if (dict.ContainsKey("HistorySize") && dict["HistorySize"] != null)
                 {
                     int hs = Convert.ToInt32(dict["HistorySize"]);
@@ -145,6 +190,10 @@ namespace TempTray
                 dict["HotTemp"] = HotTemp;
                 dict["CriticalTemp"] = CriticalTemp;
                 dict["UseSubtleBackground"] = UseSubtleBackground;
+                dict["PillStyle"] = GetEffectivePillStyle();
+                dict["PillCustomColor"] = PillCustomColor ?? "#181A20";
+                dict["PillCustomOpacity"] = PillCustomOpacity;
+                dict["PillShowBorder"] = PillShowBorder;
                 dict["HistorySize"] = HistorySize;
                 dict["Language"] = Language;
 

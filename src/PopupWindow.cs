@@ -37,6 +37,10 @@ namespace TempTray
         private TextBlock _cpuBannerText;
         private Button _cpuBannerBtn;
         private bool _bannerIsPawnIo;
+        private Border _updateBanner;
+        private TextBlock _updateBannerText;
+        private string _availableUpdateTag;
+        private string _availableUpdateUrl;
         private UniformGrid _cpuCoresGrid;
         private TextBlock _cpuCoresHeader;
 
@@ -233,6 +237,32 @@ namespace TempTray
             UpdateToggleHighlights();
         }
 
+        public void SetAvailableUpdate(string latestTag, string releaseUrl)
+        {
+            _availableUpdateTag = latestTag;
+            _availableUpdateUrl = string.IsNullOrEmpty(releaseUrl) ? UpdateChecker.LatestReleasePageUrl : releaseUrl;
+            ApplyUpdateBannerState();
+        }
+
+        private void ApplyUpdateBannerState()
+        {
+            if (_updateBanner == null) return;
+            if (!string.IsNullOrEmpty(_availableUpdateTag))
+            {
+                if (_updateBannerText != null)
+                {
+                    _updateBannerText.Text = Loc.T(
+                        "Доступна новая версия " + _availableUpdateTag,
+                        "Update available: " + _availableUpdateTag);
+                }
+                _updateBanner.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                _updateBanner.Visibility = Visibility.Collapsed;
+            }
+        }
+
         public void RefreshLanguage()
         {
             Title = Loc.T("TempTray — Монитор температур", "TempTray — Temperature Monitor");
@@ -403,6 +433,52 @@ namespace TempTray
             Grid.SetColumn(_statusPill, 2);
             header.Children.Add(_statusPill);
             main.Children.Add(header);
+
+            // Subtle update banner (shown only when a newer GitHub release is found)
+            _updateBanner = new Border();
+            _updateBanner.CornerRadius = new CornerRadius(8);
+            _updateBanner.Margin = new Thickness(0, 0, 0, 9);
+            _updateBanner.Padding = new Thickness(10, 6, 8, 6);
+            _updateBanner.BorderThickness = new Thickness(1);
+            _updateBanner.Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x18, 0x02, 0x84, 0xC7) : Color.FromArgb(0x1E, 0x38, 0xBD, 0xF8));
+            _updateBanner.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x45, 0x02, 0x84, 0xC7) : Color.FromArgb(0x48, 0x38, 0xBD, 0xF8));
+            _updateBanner.Visibility = Visibility.Collapsed;
+
+            Grid updGrid = new Grid();
+            updGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            updGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            _updateBannerText = new TextBlock
+            {
+                Text = "",
+                FontFamily = Theme.UiFont,
+                FontSize = 11.0,
+                FontWeight = FontWeights.Medium,
+                Foreground = Theme.FreezeBrush(_isLight ? Color.FromRgb(0x03, 0x69, 0xA1) : Color.FromRgb(0xBA, 0xE6, 0xFD)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(_updateBannerText, 0);
+            updGrid.Children.Add(_updateBannerText);
+
+            Button updBtn = MakeSmallButton(Loc.T("Скачать", "Download"));
+            updBtn.Background = Theme.FreezeBrush(_isLight ? Color.FromRgb(0x02, 0x84, 0xC7) : Color.FromRgb(0x0E, 0xA5, 0xE9));
+            updBtn.Foreground = Theme.FreezeBrush(Colors.White);
+            updBtn.FontWeight = FontWeights.SemiBold;
+            updBtn.Padding = new Thickness(10, 3, 10, 3);
+            updBtn.Margin = new Thickness(8, 0, 0, 0);
+            updBtn.VerticalAlignment = VerticalAlignment.Center;
+            updBtn.Click += delegate
+            {
+                ClosePopup();
+                string url = string.IsNullOrEmpty(_availableUpdateUrl) ? UpdateChecker.LatestReleasePageUrl : _availableUpdateUrl;
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+            };
+            Grid.SetColumn(updBtn, 1);
+            updGrid.Children.Add(updBtn);
+
+            _updateBanner.Child = updGrid;
+            main.Children.Add(_updateBanner);
+            ApplyUpdateBannerState();
 
             // CPU Card
             Border cpuCard = BuildCpuCard();

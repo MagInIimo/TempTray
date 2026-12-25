@@ -52,7 +52,10 @@ namespace TempTray
         private bool _lastChromeCritical;
         private bool _lastChromeHovered;
         private bool _lastChromePopupOpen;
-        private bool _lastChromeSubtleBg;
+        private string _lastChromeStyle;
+        private string _lastChromeCustomColor;
+        private int _lastChromeCustomOpacity;
+        private bool _lastChromeShowBorder;
         private bool _lastChromeIsLight;
 
         private bool _lastTipValid;
@@ -67,6 +70,15 @@ namespace TempTray
         private int _lastTipGpuPow;
         private int _lastTipGpuPowPct;
         private string _lastTipGpuStatus;
+        private string _availableUpdateTag;
+
+        public void SetAvailableUpdate(string latestTag)
+        {
+            if (string.Equals(_availableUpdateTag, latestTag, StringComparison.Ordinal)) return;
+            _availableUpdateTag = latestTag;
+            _lastTipValid = false;
+            UpdateTooltip();
+        }
 
         public event Action TogglePopupRequested;
         public event Action OpenPopupRequested;
@@ -75,6 +87,8 @@ namespace TempTray
         public event Action<int> GapChanged;
         public event Action ToggleLabelsRequested;
         public event Action ToggleBackgroundRequested;
+        public event Action<string> PillStyleChanged;
+        public event Action CustomPillColorRequested;
         public event Action ToggleFullscreenHideRequested;
         public event Action ResetMinMaxRequested;
         public event Action ToggleAutostartRequested;
@@ -443,11 +457,19 @@ namespace TempTray
                 (_snapshot.CpuTempAvailable && _snapshot.CpuTempC >= _config.CriticalTemp) ||
                 (_snapshot.GpuTempAvailable && _snapshot.GpuTempC >= _config.CriticalTemp);
 
+            string style = _config.GetEffectivePillStyle();
+            string customColor = _config.PillCustomColor ?? "#181A20";
+            int customOpacity = _config.PillCustomOpacity;
+            bool showBorder = _config.PillShowBorder;
+
             if (_lastChromeValid &&
                 isCritical == _lastChromeCritical &&
                 _hovered == _lastChromeHovered &&
                 _popupOpen == _lastChromePopupOpen &&
-                _config.UseSubtleBackground == _lastChromeSubtleBg &&
+                string.Equals(style, _lastChromeStyle, StringComparison.Ordinal) &&
+                string.Equals(customColor, _lastChromeCustomColor, StringComparison.Ordinal) &&
+                customOpacity == _lastChromeCustomOpacity &&
+                showBorder == _lastChromeShowBorder &&
                 _isLight == _lastChromeIsLight)
             {
                 return;
@@ -457,7 +479,10 @@ namespace TempTray
             _lastChromeCritical = isCritical;
             _lastChromeHovered = _hovered;
             _lastChromePopupOpen = _popupOpen;
-            _lastChromeSubtleBg = _config.UseSubtleBackground;
+            _lastChromeStyle = style;
+            _lastChromeCustomColor = customColor;
+            _lastChromeCustomOpacity = customOpacity;
+            _lastChromeShowBorder = showBorder;
             _lastChromeIsLight = _isLight;
 
             if (_popupOpen)
@@ -470,16 +495,57 @@ namespace TempTray
                 _pill.Background = Theme.FreezeBrush(_palette.PillHoverBg);
                 _pill.BorderBrush = Theme.FreezeBrush(isCritical ? _palette.PillCriticalBorder : _palette.PillHoverBorder);
             }
-            else if (_config.UseSubtleBackground)
-            {
-                _pill.Background = Theme.FreezeBrush(_palette.PillBg);
-                _pill.BorderBrush = Theme.FreezeBrush(isCritical ? _palette.PillCriticalBorder : _palette.PillBorder);
-            }
             else
             {
-                _pill.Background = Brushes.Transparent;
-                _pill.BorderBrush = isCritical ? Theme.FreezeBrush(_palette.PillCriticalBorder) : Brushes.Transparent;
+                Brush bg, br;
+                ResolvePillColors(_config, _palette, isCritical, out bg, out br);
+                _pill.Background = bg;
+                _pill.BorderBrush = br;
             }
+        }
+
+        public static void ResolvePillColors(AppConfig cfg, Palette pal, bool isCritical, out Brush bg, out Brush border)
+        {
+            string style = cfg.GetEffectivePillStyle();
+            if (style == "transparent")
+            {
+                bg = Brushes.Transparent;
+                border = isCritical ? Theme.FreezeBrush(pal.PillCriticalBorder) : Brushes.Transparent;
+                return;
+            }
+            if (style == "dark")
+            {
+                bg = Theme.FreezeBrush(Color.FromArgb(0xC2, 0x0E, 0x0F, 0x13));
+                border = isCritical ? Theme.FreezeBrush(pal.PillCriticalBorder)
+                    : (cfg.PillShowBorder ? Theme.FreezeBrush(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF)) : Brushes.Transparent);
+                return;
+            }
+            if (style == "light")
+            {
+                bg = Theme.FreezeBrush(Color.FromArgb(0xBE, 0xF8, 0xFA, 0xFC));
+                border = isCritical ? Theme.FreezeBrush(pal.PillCriticalBorder)
+                    : (cfg.PillShowBorder ? Theme.FreezeBrush(Color.FromArgb(0x2C, 0x00, 0x00, 0x00)) : Brushes.Transparent);
+                return;
+            }
+            if (style == "custom")
+            {
+                Color rgb;
+                AppConfig.TryParseHexRgb(cfg.PillCustomColor, out rgb);
+                int op = Math.Max(0, Math.Min(100, cfg.PillCustomOpacity));
+                byte alpha = (byte)Math.Round(op * 255.0 / 100.0);
+                bg = alpha == 0 ? (Brush)Brushes.Transparent : Theme.FreezeBrush(Color.FromArgb(alpha, rgb.R, rgb.G, rgb.B));
+                if (isCritical)
+                    border = Theme.FreezeBrush(pal.PillCriticalBorder);
+                else if (cfg.PillShowBorder && alpha > 0)
+                    border = Theme.FreezeBrush(pal.IsLight ? Color.FromArgb(0x28, 0x00, 0x00, 0x00) : Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF));
+                else
+                    border = Brushes.Transparent;
+                return;
+            }
+            // Default: subtle
+            bg = Theme.FreezeBrush(pal.PillBg);
+            border = isCritical ? Theme.FreezeBrush(pal.PillCriticalBorder)
+                : (cfg.PillShowBorder ? Theme.FreezeBrush(pal.PillBorder) : Brushes.Transparent);
         }
 
         private void UpdateTooltip()
@@ -544,7 +610,11 @@ namespace TempTray
                     gpuPowStr)
                 : string.Format("GPU: — ({0})", string.IsNullOrEmpty(_snapshot.GpuStatusText) ? noData : _snapshot.GpuStatusText);
 
-            ToolTip = cpuStr + "\n" + gpuStr + "\n" + Loc.T("ЛКМ — подробнее  •  ПКМ — настройки", "LMB — details  •  RMB — settings");
+            string updStr = string.IsNullOrEmpty(_availableUpdateTag)
+                ? ""
+                : ("\n" + Loc.T("Доступно обновление: " + _availableUpdateTag, "Update available: " + _availableUpdateTag));
+
+            ToolTip = cpuStr + "\n" + gpuStr + "\n" + Loc.T("ЛКМ — подробнее  •  ПКМ — настройки", "LMB — details  •  RMB — settings") + updStr;
         }
 
         public UIElement BuildVisualElementForPreview(SensorSnapshot snap, AppConfig cfg, bool isLight, bool hovered)
@@ -871,11 +941,27 @@ namespace TempTray
             mLabels.Click += delegate { if (ToggleLabelsRequested != null) ToggleLabelsRequested(); };
             viewMenu.Items.Add(mLabels);
 
-            MenuItem mBg = MakeMenuItem(Loc.T("Подложка (капсула)", "Pill background"), true, _config.UseSubtleBackground, _palette);
-            mBg.Click += delegate { if (ToggleBackgroundRequested != null) ToggleBackgroundRequested(); };
-            viewMenu.Items.Add(mBg);
-
             menu.Items.Add(viewMenu);
+
+            MenuItem bgMenu = MakeMenuItem(Loc.T("Фон виджета", "Background"), false, false, _palette);
+            string curStyle = _config.GetEffectivePillStyle();
+            MenuItem bgTrans = MakeMenuItem(Loc.T("Прозрачный (под панель)", "Transparent (match taskbar)"), true, curStyle == "transparent", _palette);
+            bgTrans.Click += delegate { if (PillStyleChanged != null) PillStyleChanged("transparent"); };
+            bgMenu.Items.Add(bgTrans);
+            MenuItem bgSubtle = MakeMenuItem(Loc.T("Полупрозрачный (стандарт)", "Subtle pill (default)"), true, curStyle == "subtle", _palette);
+            bgSubtle.Click += delegate { if (PillStyleChanged != null) PillStyleChanged("subtle"); };
+            bgMenu.Items.Add(bgSubtle);
+            MenuItem bgDark = MakeMenuItem(Loc.T("Тёмный", "Dark"), true, curStyle == "dark", _palette);
+            bgDark.Click += delegate { if (PillStyleChanged != null) PillStyleChanged("dark"); };
+            bgMenu.Items.Add(bgDark);
+            MenuItem bgLight = MakeMenuItem(Loc.T("Светлый", "Light"), true, curStyle == "light", _palette);
+            bgLight.Click += delegate { if (PillStyleChanged != null) PillStyleChanged("light"); };
+            bgMenu.Items.Add(bgLight);
+            bgMenu.Items.Add(MakeSeparator(_palette));
+            MenuItem bgCustom = MakeMenuItem(Loc.T("Свой цвет…", "Custom color…"), true, curStyle == "custom", _palette);
+            bgCustom.Click += delegate { if (CustomPillColorRequested != null) CustomPillColorRequested(); };
+            bgMenu.Items.Add(bgCustom);
+            menu.Items.Add(bgMenu);
 
             MenuItem ivMenu = MakeMenuItem(Loc.T("Интервал обновления", "Refresh interval"), false, false, _palette);
             AddIntervalItem(ivMenu, Loc.T("1 секунда", "1 second"), 1000);
@@ -936,6 +1022,224 @@ namespace TempTray
             menu.Items.Add(exitItem);
 
             return menu;
+        }
+
+        public static bool ShowCustomPillColorDialog(AppConfig cfg, bool isLight)
+        {
+            Palette pal = Palette.Create(isLight);
+            bool saved = false;
+            string selectedHex = cfg.PillCustomColor ?? "#181A20";
+            int selectedOpacity = Math.Max(0, Math.Min(100, cfg.PillCustomOpacity));
+            bool showBorder = cfg.PillShowBorder;
+
+            Window dlg = new Window();
+            dlg.Title = Loc.T("Фон виджета", "Widget background");
+            dlg.Width = 340;
+            dlg.SizeToContent = SizeToContent.Height;
+            dlg.WindowStyle = WindowStyle.None;
+            dlg.AllowsTransparency = true;
+            dlg.Background = Brushes.Transparent;
+            dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            dlg.ResizeMode = ResizeMode.NoResize;
+            dlg.Topmost = true;
+
+            Border outer = new Border();
+            outer.Margin = new Thickness(12);
+            outer.CornerRadius = new CornerRadius(12);
+            outer.Background = Theme.FreezeBrush(pal.PopupBg);
+            outer.BorderBrush = Theme.FreezeBrush(pal.PopupBorder);
+            outer.BorderThickness = new Thickness(1);
+            outer.Padding = new Thickness(16, 14, 16, 14);
+            System.Windows.Media.Effects.DropShadowEffect sh = new System.Windows.Media.Effects.DropShadowEffect();
+            sh.BlurRadius = 18; sh.ShadowDepth = 4; sh.Opacity = 0.5; sh.Color = Colors.Black;
+            outer.Effect = sh;
+
+            StackPanel sp = new StackPanel();
+            sp.Children.Add(new TextBlock
+            {
+                Text = Loc.T("Цвет и прозрачность фона", "Background color & opacity"),
+                FontFamily = Theme.DisplayFont,
+                FontSize = 14.0,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(pal.ValueText),
+                Margin = new Thickness(0, 0, 0, 10)
+            });
+
+            // Live preview strip
+            Border strip = new Border();
+            strip.Height = 46;
+            strip.CornerRadius = new CornerRadius(7);
+            strip.Background = Theme.FreezeBrush(Color.FromRgb(0x0D, 0x0F, 0x12));
+            strip.Margin = new Thickness(0, 0, 0, 10);
+            Border previewPill = new Border();
+            previewPill.Width = 74;
+            previewPill.Height = 36;
+            previewPill.CornerRadius = new CornerRadius(6);
+            previewPill.BorderThickness = new Thickness(1);
+            previewPill.HorizontalAlignment = HorizontalAlignment.Center;
+            previewPill.VerticalAlignment = VerticalAlignment.Center;
+            TextBlock pvTxt = new TextBlock
+            {
+                Text = "48° / 55°",
+                FontFamily = Theme.NumFont,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(Color.FromRgb(0xF3, 0xF4, 0xF6)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            previewPill.Child = pvTxt;
+            strip.Child = previewPill;
+            sp.Children.Add(strip);
+
+            Action refreshPreview = delegate
+            {
+                Color c;
+                AppConfig.TryParseHexRgb(selectedHex, out c);
+                byte a = (byte)Math.Round(selectedOpacity * 255.0 / 100.0);
+                previewPill.Background = a == 0 ? (Brush)Brushes.Transparent : Theme.FreezeBrush(Color.FromArgb(a, c.R, c.G, c.B));
+                previewPill.BorderBrush = (showBorder && a > 0)
+                    ? Theme.FreezeBrush(Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF))
+                    : Brushes.Transparent;
+                bool bright = (c.R * 0.299 + c.G * 0.587 + c.B * 0.114) > 170 && a > 120;
+                pvTxt.Foreground = Theme.FreezeBrush(bright ? Color.FromRgb(0x11, 0x18, 0x27) : Color.FromRgb(0xF3, 0xF4, 0xF6));
+            };
+
+            // Swatches
+            string[] hexes = new string[] { "#0A0A0C", "#181A20", "#2A2F3A", "#0F2942", "#0D3331", "#2A1D42", "#3B1822", "#E5E7EB" };
+            System.Windows.Controls.Primitives.UniformGrid swGrid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 8, Margin = new Thickness(0, 0, 0, 10) };
+            for (int i = 0; i < hexes.Length; i++)
+            {
+                string hx = hexes[i];
+                Color sc;
+                AppConfig.TryParseHexRgb(hx, out sc);
+                Border sw = new Border();
+                sw.Width = 26;
+                sw.Height = 26;
+                sw.CornerRadius = new CornerRadius(6);
+                sw.Background = Theme.FreezeBrush(sc);
+                sw.BorderBrush = Theme.FreezeBrush(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
+                sw.BorderThickness = new Thickness(1);
+                sw.Margin = new Thickness(2);
+                sw.Cursor = Cursors.Hand;
+                sw.ToolTip = hx;
+                sw.MouseLeftButtonUp += delegate
+                {
+                    selectedHex = hx;
+                    refreshPreview();
+                };
+                swGrid.Children.Add(sw);
+            }
+            sp.Children.Add(swGrid);
+
+            // Opacity slider
+            Grid opRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            opRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            opRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            opRow.Children.Add(new TextBlock
+            {
+                Text = Loc.T("Прозрачность (непрозрачность %)", "Opacity (%)"),
+                FontFamily = Theme.UiFont,
+                FontSize = 11.5,
+                Foreground = Theme.FreezeBrush(pal.MutedText)
+            });
+            TextBlock opVal = new TextBlock
+            {
+                Text = selectedOpacity + "%",
+                FontFamily = Theme.NumFont,
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(pal.ValueText)
+            };
+            Grid.SetColumn(opVal, 1);
+            opRow.Children.Add(opVal);
+            sp.Children.Add(opRow);
+
+            Slider slider = new Slider
+            {
+                Minimum = 0,
+                Maximum = 100,
+                Value = selectedOpacity,
+                TickFrequency = 1,
+                IsSnapToTickEnabled = true,
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+            slider.ValueChanged += delegate
+            {
+                selectedOpacity = (int)Math.Round(slider.Value);
+                opVal.Text = selectedOpacity + "%";
+                refreshPreview();
+            };
+            sp.Children.Add(slider);
+
+            CheckBox cbBorder = new CheckBox
+            {
+                Content = Loc.T("Показывать тонкую рамку", "Show thin border"),
+                IsChecked = showBorder,
+                FontFamily = Theme.UiFont,
+                FontSize = 11.5,
+                Foreground = Theme.FreezeBrush(pal.ValueText),
+                Margin = new Thickness(0, 0, 0, 12)
+            };
+            cbBorder.Checked += delegate { showBorder = true; refreshPreview(); };
+            cbBorder.Unchecked += delegate { showBorder = false; refreshPreview(); };
+            sp.Children.Add(cbBorder);
+
+            refreshPreview();
+
+            Grid btns = new Grid();
+            btns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            btns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            btns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            Button cancelBtn = new Button
+            {
+                Content = Loc.T("Отмена", "Cancel"),
+                Padding = new Thickness(14, 6, 14, 6),
+                Margin = new Thickness(0, 0, 8, 0),
+                Background = Theme.FreezeBrush(pal.ButtonBg),
+                Foreground = Theme.FreezeBrush(pal.ValueText),
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand
+            };
+            cancelBtn.Click += delegate { dlg.Close(); };
+            Grid.SetColumn(cancelBtn, 1);
+            btns.Children.Add(cancelBtn);
+
+            Button saveBtn = new Button
+            {
+                Content = Loc.T("Сохранить", "Save"),
+                Padding = new Thickness(14, 6, 14, 6),
+                Background = Theme.FreezeBrush(Color.FromRgb(0x02, 0x84, 0xC7)),
+                Foreground = Theme.FreezeBrush(Colors.White),
+                FontWeight = FontWeights.SemiBold,
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand
+            };
+            saveBtn.Click += delegate
+            {
+                cfg.PillStyle = "custom";
+                cfg.UseSubtleBackground = (selectedOpacity > 0);
+                cfg.PillCustomColor = selectedHex;
+                cfg.PillCustomOpacity = selectedOpacity;
+                cfg.PillShowBorder = showBorder;
+                cfg.Save();
+                saved = true;
+                dlg.Close();
+            };
+            Grid.SetColumn(saveBtn, 2);
+            btns.Children.Add(saveBtn);
+
+            sp.Children.Add(btns);
+            outer.Child = sp;
+            dlg.Content = outer;
+            dlg.KeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) dlg.Close(); };
+            dlg.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+            {
+                if (e.ButtonState == MouseButtonState.Pressed) { try { dlg.DragMove(); } catch { } }
+            };
+            dlg.ShowDialog();
+            return saved;
         }
 
         private void AddIntervalItem(MenuItem parent, string title, int ms)

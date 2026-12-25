@@ -323,7 +323,7 @@ namespace TempTray
 
             TextBlock title = new TextBlock
             {
-                Text = Loc.T("Установка TempTray v1.3.9", "TempTray v1.3.9 Setup"),
+                Text = Loc.T("Установка TempTray v1.4.0", "TempTray v1.4.0 Setup"),
                 FontFamily = Theme.DisplayFont,
                 FontSize = 15.5,
                 FontWeight = FontWeights.SemiBold,
@@ -643,7 +643,7 @@ namespace TempTray
                     ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
                     using (WebClient wc = new WebClient())
                     {
-                        wc.Headers.Add("User-Agent", "TempTray/1.3.9");
+                        wc.Headers.Add("User-Agent", "TempTray/1.4.0");
                         wc.DownloadFile("https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe", tempSetup);
                     }
 
@@ -713,7 +713,7 @@ namespace TempTray
                 {
                     if (key == null) return;
                     key.SetValue("DisplayName", "TempTray");
-                    key.SetValue("DisplayVersion", "1.3.9");
+                    key.SetValue("DisplayVersion", "1.4.0");
                     key.SetValue("Publisher", "MagInIimo");
                     key.SetValue("DisplayIcon", exePath + ",0");
                     key.SetValue("InstallLocation", installDir);
@@ -851,6 +851,82 @@ namespace TempTray
             catch { }
 
             if (shutdownCallback != null) shutdownCallback();
+        }
+    }
+
+    public static class UpdateChecker
+    {
+        public const string LatestReleasePageUrl = "https://github.com/MagInIimo/TempTray/releases/latest";
+
+        public static string GetCurrentVersionString()
+        {
+            try
+            {
+                Version v = Assembly.GetExecutingAssembly().GetName().Version;
+                if (v != null)
+                    return v.Major + "." + v.Minor + "." + Math.Max(0, v.Build);
+            }
+            catch { }
+            return "1.4.0";
+        }
+
+        public static bool TryCheckLatest(out string latestTag, out string releaseUrl)
+        {
+            latestTag = null;
+            releaseUrl = LatestReleasePageUrl;
+            try
+            {
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(LatestReleasePageUrl);
+                req.Method = "HEAD";
+                req.AllowAutoRedirect = false;
+                req.Timeout = 8000;
+                req.ReadWriteTimeout = 8000;
+                req.UserAgent = "TempTray/" + GetCurrentVersionString();
+
+                string location = null;
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                {
+                    if ((int)resp.StatusCode >= 300 && (int)resp.StatusCode < 400)
+                        location = resp.Headers["Location"];
+                }
+
+                if (string.IsNullOrEmpty(location))
+                    return false;
+
+                int idx = location.LastIndexOf("/tag/", StringComparison.OrdinalIgnoreCase);
+                if (idx < 0)
+                    return false;
+
+                string tag = location.Substring(idx + 5).Trim().TrimEnd('/');
+                if (string.IsNullOrEmpty(tag))
+                    return false;
+
+                string cleaned = (tag.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? tag.Substring(1) : tag).Trim();
+                int dash = cleaned.IndexOf('-');
+                if (dash >= 0) return false; // ignore pre-releases
+
+                Version remoteVer;
+                if (!Version.TryParse(cleaned, out remoteVer))
+                    return false;
+
+                Version curVer = Assembly.GetExecutingAssembly().GetName().Version;
+                if (curVer == null)
+                    return false;
+
+                Version normRemote = new Version(remoteVer.Major, remoteVer.Minor, Math.Max(0, remoteVer.Build), Math.Max(0, remoteVer.Revision));
+                Version normCur = new Version(curVer.Major, curVer.Minor, Math.Max(0, curVer.Build), Math.Max(0, curVer.Revision));
+                if (normRemote > normCur)
+                {
+                    latestTag = tag.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? tag : ("v" + cleaned);
+                    releaseUrl = location.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? location : LatestReleasePageUrl;
+                    return true;
+                }
+            }
+            catch
+            {
+            }
+            return false;
         }
     }
 }
