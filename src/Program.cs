@@ -419,6 +419,10 @@ namespace TempTray
         private PopupWindow _popup;
         private Timer _pollTimer;
         private DispatcherTimer _positionTimer;
+        private DispatcherTimer _delayedSyncTimer;
+        private TaskbarInterop.WinEventDelegate _winEventDelegate;
+        private IntPtr _fgHook;
+        private IntPtr _minHook;
         private EventWaitHandle _exitEvent;
         private RegisteredWaitHandle _exitWaitReg;
 
@@ -487,6 +491,62 @@ namespace TempTray
             _positionTimer.Interval = TimeSpan.FromMilliseconds(300);
             _positionTimer.Tick += delegate { UpdatePositionAndZOrder(false); };
             _positionTimer.Start();
+
+            // Event-driven fullscreen/taskbar sync: reacts in <5ms to Alt+Tab, game launch, or minimize!
+            _delayedSyncTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher);
+            _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(180);
+            _delayedSyncTimer.Tick += delegate
+            {
+                _delayedSyncTimer.Stop();
+                UpdatePositionAndZOrder(false);
+            };
+            InstallWinEventHooks();
+        }
+
+        private void InstallWinEventHooks()
+        {
+            try
+            {
+                _winEventDelegate = OnWinEvent;
+                uint flags = TaskbarInterop.WINEVENT_OUTOFCONTEXT | TaskbarInterop.WINEVENT_SKIPOWNPROCESS;
+                _fgHook = TaskbarInterop.SetWinEventHook(
+                    TaskbarInterop.EVENT_SYSTEM_FOREGROUND,
+                    TaskbarInterop.EVENT_SYSTEM_FOREGROUND,
+                    IntPtr.Zero,
+                    _winEventDelegate,
+                    0,
+                    0,
+                    flags);
+                _minHook = TaskbarInterop.SetWinEventHook(
+                    TaskbarInterop.EVENT_SYSTEM_MINIMIZESTART,
+                    TaskbarInterop.EVENT_SYSTEM_MINIMIZEEND,
+                    IntPtr.Zero,
+                    _winEventDelegate,
+                    0,
+                    0,
+                    flags);
+            }
+            catch
+            {
+            }
+        }
+
+        private void OnWinEvent(
+            IntPtr hWinEventHook,
+            uint eventType,
+            IntPtr hwnd,
+            int idObject,
+            int idChild,
+            uint dwEventThread,
+            uint dwmsEventTime)
+        {
+            if (_shuttingDown) return;
+            UpdatePositionAndZOrder(false);
+            if (_delayedSyncTimer != null)
+            {
+                _delayedSyncTimer.Stop();
+                _delayedSyncTimer.Start();
+            }
         }
 
         private void WireEvents()
@@ -557,6 +617,15 @@ namespace TempTray
             _widget.ElevateRequested += RunElevatedSetupOrRelaunch;
             _widget.ExitRequested += ShutdownApp;
             _widget.TaskbarRecreated += delegate { UpdatePositionAndZOrder(true); };
+            _widget.DisplayChanged += delegate
+            {
+                UpdatePositionAndZOrder(true);
+                if (_delayedSyncTimer != null)
+                {
+                    _delayedSyncTimer.Stop();
+                    _delayedSyncTimer.Start();
+                }
+            };
             _widget.ThemeChanged += delegate { _popup.SetTheme(TaskbarInterop.IsSystemLightTheme()); };
 
             _popup.LayoutChanged += delegate(WidgetLayoutMode mode)
@@ -889,6 +958,9 @@ namespace TempTray
             if (_shuttingDown) return;
             _shuttingDown = true;
 
+            try { if (_delayedSyncTimer != null) _delayedSyncTimer.Stop(); } catch { }
+            try { if (_fgHook != IntPtr.Zero) { TaskbarInterop.UnhookWinEvent(_fgHook); _fgHook = IntPtr.Zero; } } catch { }
+            try { if (_minHook != IntPtr.Zero) { TaskbarInterop.UnhookWinEvent(_minHook); _minHook = IntPtr.Zero; } } catch { }
             try { if (_positionTimer != null) _positionTimer.Stop(); } catch { }
             try { if (_pollTimer != null) _pollTimer.Dispose(); } catch { }
             try { if (_exitWaitReg != null) _exitWaitReg.Unregister(null); } catch { }

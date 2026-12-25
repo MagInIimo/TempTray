@@ -10,10 +10,31 @@ namespace TempTray
         public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         public static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
 
+        public const int GWL_STYLE = -16;
         public const int GWL_EXSTYLE = -20;
+        public const int WS_CAPTION = 0x00C00000;
+        public const int WS_THICKFRAME = 0x00040000;
         public const int WS_EX_TOOLWINDOW = 0x00000080;
         public const int WS_EX_NOACTIVATE = 0x08000000;
         public const int WS_EX_TOPMOST = 0x00000008;
+
+        public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+        public const uint EVENT_SYSTEM_MINIMIZESTART = 0x0016;
+        public const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
+        public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+        public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
+        private const int DWMWA_CLOAKED = 14;
+
+        public delegate void WinEventDelegate(
+            IntPtr hWinEventHook,
+            uint eventType,
+            IntPtr hwnd,
+            int idObject,
+            int idChild,
+            uint dwEventThread,
+            uint dwmsEventTime);
+
+        private static readonly System.Text.StringBuilder _classBuf = new System.Text.StringBuilder(128);
 
         public const uint SWP_NOSIZE = 0x0001;
         public const uint SWP_NOMOVE = 0x0002;
@@ -103,6 +124,25 @@ namespace TempTray
 
         [DllImport("user32.dll")]
         public static extern bool IsWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr SetWinEventHook(
+            uint eventMin,
+            uint eventMax,
+            IntPtr hmodWinEventProc,
+            WinEventDelegate lpfnWinEventProc,
+            uint idProcess,
+            uint idThread,
+            uint dwFlags);
+
+        [DllImport("user32.dll")]
+        public static extern bool UnhookWinEvent(IntPtr hWinEventHook);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
 
         [DllImport("user32.dll")]
         public static extern IntPtr GetForegroundWindow();
@@ -236,6 +276,37 @@ namespace TempTray
             return true;
         }
 
+        private static bool IsWindowCloaked(IntPtr hwnd)
+        {
+            try
+            {
+                int cloaked = 0;
+                if (DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out cloaked, sizeof(int)) == 0)
+                    return cloaked != 0;
+            }
+            catch
+            {
+            }
+            return false;
+        }
+
+        private static bool IsShellOrDesktopClass(string clsName)
+        {
+            if (string.IsNullOrEmpty(clsName)) return false;
+            return clsName == "Progman" ||
+                   clsName == "WorkerW" ||
+                   clsName == "Shell_TrayWnd" ||
+                   clsName == "Shell_SecondaryTrayWnd" ||
+                   clsName == "Windows.UI.Core.CoreWindow" ||
+                   clsName == "XamlExplorerHostIslandWindow" ||
+                   clsName == "MultitaskingViewFrame" ||
+                   clsName == "TaskListThumbnailWnd" ||
+                   clsName == "NotifyIconOverflowWindow" ||
+                   clsName == "TopLevelWindowForOverflowXamlIsland" ||
+                   clsName == "ForegroundStaging" ||
+                   clsName == "OperationStatusWindow";
+        }
+
         public static bool IsTaskbarHiddenOrObscured(IntPtr taskbarHwnd, RECT taskbarRect, bool checkFullscreen)
         {
             if (taskbarHwnd == IntPtr.Zero || !IsWindowVisible(taskbarHwnd))
@@ -257,38 +328,47 @@ namespace TempTray
 
                 if (checkFullscreen)
                 {
-                    QUERY_USER_NOTIFICATION_STATE state;
-                    if (SHQueryUserNotificationState(out state) == 0)
+                    // Check the actual foreground window FIRST so a stale SHQueryUserNotificationState
+                    // (which lags 2-5s after Alt+Tab / minimizing a DX game) never keeps the widget hidden!
+                    IntPtr fg = GetForegroundWindow();
+                    if (fg == IntPtr.Zero || fg == taskbarHwnd)
+                        return false;
+                    if (!IsWindowVisible(fg) || IsIconic(fg) || IsWindowCloaked(fg))
+                        return false;
+
+                    _classBuf.Length = 0;
+                    GetClassName(fg, _classBuf, _classBuf.Capacity);
+                    if (IsShellOrDesktopClass(_classBuf.ToString()))
+                        return false;
+
+                    IntPtr fgMon = MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY);
+                    if (fgMon != hMon)
+                        return false;
+
+                    RECT fgRect;
+                    if (GetWindowRect(fg, out fgRect))
                     {
-                        if (state == QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN)
+                        // 1px tolerance handles DPI rounding on borderless fullscreen windows.
+                        // Normal maximized windows stop at rcWork.Bottom (well above rcMonitor.Bottom).
+                        bool coversMonitor =
+                            fgRect.Left <= mi.rcMonitor.Left + 1 &&
+                            fgRect.Top <= mi.rcMonitor.Top + 1 &&
+                            fgRect.Right >= mi.rcMonitor.Right - 1 &&
+                            fgRect.Bottom >= mi.rcMonitor.Bottom - 1;
+                        if (coversMonitor)
                             return true;
                     }
 
-                    IntPtr fg = GetForegroundWindow();
-                    if (fg != IntPtr.Zero && fg != taskbarHwnd)
+                    // Handle exclusive fullscreen games running at a lower/stretched resolution (e.g. 4:3)
+                    // only when the focused window has no normal desktop window chrome (caption / resize frame).
+                    QUERY_USER_NOTIFICATION_STATE state;
+                    if (SHQueryUserNotificationState(out state) == 0 &&
+                        state == QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN)
                     {
-                        System.Text.StringBuilder cls = new System.Text.StringBuilder(128);
-                        GetClassName(fg, cls, cls.Capacity);
-                        string clsName = cls.ToString();
-                        if (clsName != "Progman" && clsName != "WorkerW" && clsName != "Shell_TrayWnd" &&
-                            clsName != "Windows.UI.Core.CoreWindow" && clsName != "XamlExplorerHostIslandWindow")
-                        {
-                            IntPtr fgMon = MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY);
-                            if (fgMon == hMon)
-                            {
-                                RECT fgRect;
-                                if (GetWindowRect(fg, out fgRect))
-                                {
-                                    bool coversMonitor =
-                                        fgRect.Left <= mi.rcMonitor.Left &&
-                                        fgRect.Top <= mi.rcMonitor.Top &&
-                                        fgRect.Right >= mi.rcMonitor.Right &&
-                                        fgRect.Bottom >= mi.rcMonitor.Bottom;
-                                    if (coversMonitor)
-                                        return true;
-                                }
-                            }
-                        }
+                        int style = GetWindowLong(fg, GWL_STYLE);
+                        bool hasDesktopChrome = ((style & WS_CAPTION) == WS_CAPTION) || ((style & WS_THICKFRAME) == WS_THICKFRAME);
+                        if (!hasDesktopChrome)
+                            return true;
                     }
                 }
             }
@@ -299,7 +379,7 @@ namespace TempTray
         {
             IntPtr cur = hwndBottom;
             int guard = 0;
-            while (cur != IntPtr.Zero && guard < 256)
+            while (cur != IntPtr.Zero && guard < 512)
             {
                 cur = GetWindow(cur, GW_HWNDPREV);
                 if (cur == hwndTop) return true;

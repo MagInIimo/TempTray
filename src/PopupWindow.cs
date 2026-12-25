@@ -986,9 +986,12 @@ namespace TempTray
             _gpuLoadBar.Value = Math.Max(0, Math.Min(100, _snapshot.GpuLoadPercent));
             _gpuLoadBar.Foreground = Theme.FreezeBrush(gpuAccent);
             _gpuLoadText.Text = string.Format("{0} {1}%", loadLbl, _snapshot.GpuLoadPercent);
-            _gpuPowerText.Text = _snapshot.GpuPowerW > 0.1
-                ? string.Format(CultureInfo.InvariantCulture, "{0:0} {1}", _snapshot.GpuPowerW, wattLbl)
-                : ("— " + wattLbl);
+            if (_snapshot.GpuPowerW > 0.1)
+                _gpuPowerText.Text = string.Format(CultureInfo.InvariantCulture, "{0:0} {1}", _snapshot.GpuPowerW, wattLbl);
+            else if (_snapshot.GpuPowerPercentAvailable)
+                _gpuPowerText.Text = string.Format(CultureInfo.InvariantCulture, "{0:0}% TDP", _snapshot.GpuPowerPercent);
+            else
+                _gpuPowerText.Text = "— " + wattLbl;
             _gpuFanText.Text = _snapshot.GpuFanAvailable
                 ? string.Format("{0} {1}%", fanLbl, _snapshot.GpuFanPercent)
                 : (fanLbl + " —");

@@ -65,6 +65,7 @@ namespace TempTray
         private int _lastTipGpuTemp;
         private uint _lastTipGpuLoad;
         private int _lastTipGpuPow;
+        private int _lastTipGpuPowPct;
         private string _lastTipGpuStatus;
 
         public event Action TogglePopupRequested;
@@ -81,6 +82,7 @@ namespace TempTray
         public event Action ElevateRequested;
         public event Action ExitRequested;
         public event Action TaskbarRecreated;
+        public event Action DisplayChanged;
         public event Action ThemeChanged;
         public event Action MenuOpening;
 
@@ -187,6 +189,11 @@ namespace TempTray
             {
                 Action handler = TaskbarRecreated;
                 if (handler != null) handler();
+            }
+            if (msg == TaskbarInterop.WM_DISPLAYCHANGE || msg == TaskbarInterop.WM_DPICHANGED)
+            {
+                Action dh = DisplayChanged;
+                if (dh != null) dh();
             }
             if (msg == TaskbarInterop.WM_SETTINGCHANGE)
             {
@@ -480,6 +487,9 @@ namespace TempTray
             int cpuLoadInt = (int)Math.Round(_snapshot.CpuLoadPercent);
             int cpuPowTenths = _snapshot.CpuPowerW > 0.1 ? (int)Math.Round(_snapshot.CpuPowerW * 10.0) : -1;
             int gpuPowInt = _snapshot.GpuPowerW > 0.1 ? (int)Math.Round(_snapshot.GpuPowerW) : -1;
+            int gpuPowPctInt = (_snapshot.GpuPowerW <= 0.1 && _snapshot.GpuPowerPercentAvailable)
+                ? (int)Math.Round(_snapshot.GpuPowerPercent)
+                : -1;
 
             if (_lastTipValid &&
                 _lastTipCpuAvail == _snapshot.CpuTempAvailable &&
@@ -491,6 +501,7 @@ namespace TempTray
                 _lastTipGpuTemp == _snapshot.GpuTempC &&
                 _lastTipGpuLoad == _snapshot.GpuLoadPercent &&
                 _lastTipGpuPow == gpuPowInt &&
+                _lastTipGpuPowPct == gpuPowPctInt &&
                 string.Equals(_lastTipGpuStatus, _snapshot.GpuStatusText, StringComparison.Ordinal))
             {
                 return;
@@ -506,6 +517,7 @@ namespace TempTray
             _lastTipGpuTemp = _snapshot.GpuTempC;
             _lastTipGpuLoad = _snapshot.GpuLoadPercent;
             _lastTipGpuPow = gpuPowInt;
+            _lastTipGpuPowPct = gpuPowPctInt;
             _lastTipGpuStatus = _snapshot.GpuStatusText;
 
             string loadWord = Loc.T("загрузка", "load");
@@ -520,12 +532,16 @@ namespace TempTray
                     _snapshot.CpuPowerW > 0.1 ? string.Format(", {0:0.0} {1}", _snapshot.CpuPowerW, wattUnit) : "")
                 : string.Format("CPU: — ({0})", string.IsNullOrEmpty(_snapshot.CpuStatusText) ? noData : _snapshot.CpuStatusText);
 
+            string gpuPowStr = _snapshot.GpuPowerW > 0.1
+                ? string.Format(", {0:0} {1}", _snapshot.GpuPowerW, wattUnit)
+                : (_snapshot.GpuPowerPercentAvailable ? string.Format(", {0:0}% TDP", _snapshot.GpuPowerPercent) : "");
+
             string gpuStr = _snapshot.GpuTempAvailable
                 ? string.Format("GPU: {0}°C ({1} {2}%{3})",
                     _snapshot.GpuTempC,
                     loadWord,
                     _snapshot.GpuLoadPercent,
-                    _snapshot.GpuPowerW > 0.1 ? string.Format(", {0:0} {1}", _snapshot.GpuPowerW, wattUnit) : "")
+                    gpuPowStr)
                 : string.Format("GPU: — ({0})", string.IsNullOrEmpty(_snapshot.GpuStatusText) ? noData : _snapshot.GpuStatusText);
 
             ToolTip = cpuStr + "\n" + gpuStr + "\n" + Loc.T("ЛКМ — подробнее  •  ПКМ — настройки", "LMB — details  •  RMB — settings");

@@ -44,6 +44,8 @@ namespace TempTray
         public ulong GpuVramUsedBytes { get; set; }
         public ulong GpuVramTotalBytes { get; set; }
         public double GpuPowerW { get; set; }
+        public bool GpuPowerPercentAvailable { get; set; }
+        public double GpuPowerPercent { get; set; }
         public uint GpuFanPercent { get; set; }
         public bool GpuFanAvailable { get; set; }
         public uint GpuClockMhz { get; set; }
@@ -143,6 +145,13 @@ namespace TempTray
         private string _gpuName = "GPU";
         private string _nvmlError = "";
         private DateTime _lastNvmlAttempt = DateTime.MinValue;
+
+        // Lazy NVAPI fallback (TDP %) for NVIDIA cards where NVML lacks wattage (e.g. GTX 1050 / 1050 Ti)
+        private bool _nvapiTried;
+        private bool _nvapiReady;
+        private DateTime _lastNvapiAttempt = DateTime.MinValue;
+        private IntPtr _nvapiGpuHandle = IntPtr.Zero;
+        private NvApiPowerTopologyDelegate _nvapiGetPowerTopology;
 
         // Min / Max & history
         private int _cpuMin = -1;
@@ -260,6 +269,103 @@ namespace TempTray
 
         [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
         private static extern int nvmlDeviceGetClockInfo(IntPtr device, int clockType, out uint clockMhz);
+
+        // NVAPI x64 (lazy % TDP fallback for Pascal/entry GPUs without nvmlDeviceGetPowerUsage)
+        [DllImport("nvapi64.dll", EntryPoint = "nvapi_QueryInterface", CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr nvapi_QueryInterface(uint interfaceId);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvApiInitializeDelegate();
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvApiEnumPhysicalGpusDelegate([Out] IntPtr[] handles, out int count);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvApiPowerTopologyDelegate(IntPtr gpuHandle, ref NvPowerTopology powerTopology);
+
+        [StructLayout(LayoutKind.Sequential, Pack = 8)]
+        private struct NvPowerTopologyEntry
+        {
+            public uint Domain;
+            public uint Reserved;
+            public uint PowerUsage;
+            public uint Reserved1;
+        }
+
+        [StructLayout(LayoutKind.Sequential, Pack = 8)]
+        private struct NvPowerTopology
+        {
+            public int Version;
+            public uint Count;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4, ArraySubType = UnmanagedType.Struct)]
+            public NvPowerTopologyEntry[] Entries;
+        }
+
+        private bool TryReadNvapiPowerPercent(out double percent)
+        {
+            percent = 0;
+            try
+            {
+                if (!_nvapiReady)
+                {
+                    if (_nvapiTried && (DateTime.UtcNow - _lastNvapiAttempt).TotalSeconds < 30.0)
+                        return false;
+                    _nvapiTried = true;
+                    _lastNvapiAttempt = DateTime.UtcNow;
+
+                    IntPtr pInit = nvapi_QueryInterface(0x0150E828u);
+                    IntPtr pEnum = nvapi_QueryInterface(0xE5AC921Fu);
+                    IntPtr pTopo = nvapi_QueryInterface(0x0EDCF624Eu);
+                    if (pInit == IntPtr.Zero || pEnum == IntPtr.Zero || pTopo == IntPtr.Zero)
+                        return false;
+
+                    NvApiInitializeDelegate fnInit = (NvApiInitializeDelegate)Marshal.GetDelegateForFunctionPointer(pInit, typeof(NvApiInitializeDelegate));
+                    if (fnInit() != 0)
+                        return false;
+
+                    NvApiEnumPhysicalGpusDelegate fnEnum = (NvApiEnumPhysicalGpusDelegate)Marshal.GetDelegateForFunctionPointer(pEnum, typeof(NvApiEnumPhysicalGpusDelegate));
+                    IntPtr[] handles = new IntPtr[64];
+                    int count;
+                    if (fnEnum(handles, out count) != 0 || count <= 0 || handles[0] == IntPtr.Zero)
+                        return false;
+
+                    _nvapiGpuHandle = handles[0];
+                    _nvapiGetPowerTopology = (NvApiPowerTopologyDelegate)Marshal.GetDelegateForFunctionPointer(pTopo, typeof(NvApiPowerTopologyDelegate));
+                    _nvapiReady = true;
+                }
+
+                NvPowerTopology topo = new NvPowerTopology();
+                topo.Version = Marshal.SizeOf(typeof(NvPowerTopology)) | (1 << 16);
+                topo.Entries = new NvPowerTopologyEntry[4];
+                if (_nvapiGetPowerTopology(_nvapiGpuHandle, ref topo) != 0 || topo.Count == 0 || topo.Entries == null)
+                    return false;
+
+                double gpuDomainPct = 0;
+                double boardDomainPct = 0;
+                int n = (int)Math.Min(topo.Count, (uint)topo.Entries.Length);
+                for (int i = 0; i < n; i++)
+                {
+                    double val = topo.Entries[i].PowerUsage / 1000.0;
+                    if (val <= 0.05 || val > 250.0) continue;
+                    if (topo.Entries[i].Domain == 0 && gpuDomainPct <= 0) gpuDomainPct = val;
+                    else if (topo.Entries[i].Domain == 1 && boardDomainPct <= 0) boardDomainPct = val;
+                }
+
+                double chosen = gpuDomainPct > 0 ? gpuDomainPct : boardDomainPct;
+                if (chosen > 0)
+                {
+                    percent = chosen;
+                    return true;
+                }
+            }
+            catch
+            {
+                _nvapiReady = false;
+                _nvapiTried = true;
+                _lastNvapiAttempt = DateTime.UtcNow;
+            }
+            return false;
+        }
 
         public bool IsElevated { get { return _isElevated; } }
 
@@ -1265,8 +1371,19 @@ namespace TempTray
                 }
 
                 uint powerMw;
-                if (nvmlDeviceGetPowerUsage(_nvmlDevice, out powerMw) == NVML_SUCCESS)
+                if (nvmlDeviceGetPowerUsage(_nvmlDevice, out powerMw) == NVML_SUCCESS && powerMw > 100)
+                {
                     snap.GpuPowerW = powerMw / 1000.0;
+                }
+                else
+                {
+                    double tdpPct;
+                    if (TryReadNvapiPowerPercent(out tdpPct))
+                    {
+                        snap.GpuPowerPercentAvailable = true;
+                        snap.GpuPowerPercent = tdpPct;
+                    }
+                }
 
                 uint fan;
                 if (nvmlDeviceGetFanSpeed(_nvmlDevice, out fan) == NVML_SUCCESS)
