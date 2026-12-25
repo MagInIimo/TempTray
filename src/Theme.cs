@@ -267,6 +267,9 @@ namespace TempTray
         private Color _lineColor = Color.FromRgb(0x38, 0xBD, 0xF8);
         private Color _gridColor = Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF);
         private int _capacity = 60;
+        private bool _fixedRange;
+        private float _fixedMin;
+        private float _fixedMax = 100f;
 
         public SparklineGraph()
         {
@@ -276,10 +279,18 @@ namespace TempTray
 
         public void Update(float[] values, Color lineColor, Color gridColor, int capacity)
         {
+            Update(values, lineColor, gridColor, capacity, false, 0f, 100f);
+        }
+
+        public void Update(float[] values, Color lineColor, Color gridColor, int capacity, bool fixedRange, float fixedMin, float fixedMax)
+        {
             _values = values ?? new float[0];
             _lineColor = lineColor;
             _gridColor = gridColor;
             _capacity = Math.Max(20, capacity);
+            _fixedRange = fixedRange;
+            _fixedMin = fixedMin;
+            _fixedMax = fixedMax;
             InvalidateVisual();
         }
 
@@ -305,23 +316,35 @@ namespace TempTray
 
             if (_values == null || _values.Length < 1) return;
 
-            float minVal = _values[0];
-            float maxVal = _values[0];
-            for (int i = 1; i < _values.Length; i++)
+            float minV;
+            float maxV;
+            float range;
+            if (_fixedRange)
             {
-                if (_values[i] < minVal) minVal = _values[i];
-                if (_values[i] > maxVal) maxVal = _values[i];
+                minV = _fixedMin;
+                maxV = _fixedMax;
+                range = Math.Max(1f, maxV - minV);
             }
-            float minV = Math.Max(15f, minVal - 4f);
-            float maxV = Math.Min(108f, maxVal + 4f);
-            float span = maxV - minV;
-            if (span < 16f)
+            else
             {
-                float mid = (minV + maxV) * 0.5f;
-                minV = Math.Max(15f, mid - 8f);
-                maxV = Math.Min(108f, minV + 16f);
+                float minVal = _values[0];
+                float maxVal = _values[0];
+                for (int i = 1; i < _values.Length; i++)
+                {
+                    if (_values[i] < minVal) minVal = _values[i];
+                    if (_values[i] > maxVal) maxVal = _values[i];
+                }
+                minV = Math.Max(15f, minVal - 4f);
+                maxV = Math.Min(108f, maxVal + 4f);
+                float span = maxV - minV;
+                if (span < 16f)
+                {
+                    float mid = (minV + maxV) * 0.5f;
+                    minV = Math.Max(15f, mid - 8f);
+                    maxV = Math.Min(108f, minV + 16f);
+                }
+                range = Math.Max(12f, maxV - minV);
             }
-            float range = Math.Max(12f, maxV - minV);
 
             int count = _values.Length;
             if (count == 1)

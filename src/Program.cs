@@ -239,6 +239,7 @@ namespace TempTray
                 CpuClockGhz = 4.50,
                 CpuCoreTempsC = new int[] { 46, 48, 45, 47, 44, 46, 45, 43 },
                 CpuTempHistory = new float[] { 42, 43, 45, 44, 46, 49, 51, 48, 47, 46, 45, 47, 50, 52, 55, 53, 50, 49, 48, 47, 46, 47, 48, 50, 49, 48, 47, 48, 49, 48 },
+                CpuLoadHistory = new float[] { 12, 16, 22, 19, 28, 36, 45, 31, 24, 21, 18, 25, 39, 52, 64, 48, 33, 27, 22, 19, 16, 20, 24, 29, 23, 19, 17, 21, 20, 18 },
                 PawnIoReady = true,
                 IsElevated = true,
                 GpuName = "RTX 2080",
@@ -253,7 +254,8 @@ namespace TempTray
                 GpuFanAvailable = true,
                 GpuFanPercent = 38,
                 GpuClockMhz = 1515,
-                GpuTempHistory = new float[] { 49, 50, 51, 51, 52, 53, 54, 55, 56, 55, 54, 54, 53, 54, 55, 56, 57, 56, 55, 54, 54, 55, 55, 56, 55, 55, 54, 55, 55, 55 }
+                GpuTempHistory = new float[] { 49, 50, 51, 51, 52, 53, 54, 55, 56, 55, 54, 54, 53, 54, 55, 56, 57, 56, 55, 54, 54, 55, 55, 56, 55, 55, 54, 55, 55, 55 },
+                GpuLoadHistory = new float[] { 4, 5, 7, 6, 8, 12, 15, 11, 9, 7, 6, 8, 10, 14, 18, 12, 9, 8, 6, 5, 6, 7, 9, 11, 9, 8, 7, 9, 10, 9 }
             };
 
             SensorSnapshot hot = new SensorSnapshot

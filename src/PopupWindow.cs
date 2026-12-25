@@ -31,6 +31,8 @@ namespace TempTray
         private TextBlock _cpuClockText;
         private ProgressBar _cpuLoadBar;
         private SparklineGraph _cpuChart;
+        private SparklineGraph _cpuLoadChart;
+        private TextBlock _cpuTempRangeText;
         private Border _cpuAdminBanner;
         private UniformGrid _cpuCoresGrid;
         private TextBlock _cpuCoresHeader;
@@ -46,6 +48,8 @@ namespace TempTray
         private TextBlock _gpuClockText;
         private ProgressBar _gpuLoadBar;
         private SparklineGraph _gpuChart;
+        private SparklineGraph _gpuLoadChart;
+        private TextBlock _gpuTempRangeText;
 
         // Footer quick toggles
         private Button _btnStacked;
@@ -542,15 +546,10 @@ namespace TempTray
             metrics.Children.Add(_cpuClockText);
             sp.Children.Add(metrics);
 
-            // Sparkline chart
-            Border chartBox = new Border();
-            chartBox.Margin = new Thickness(0, 7, 0, 0);
-            chartBox.CornerRadius = new CornerRadius(5);
-            chartBox.Background = Theme.FreezeBrush(_palette.BarTrack);
-            chartBox.Padding = new Thickness(0, 2, 0, 2);
-            _cpuChart = new SparklineGraph { Height = 36 };
-            chartBox.Child = _cpuChart;
-            sp.Children.Add(chartBox);
+            // Side-by-side labeled charts: Temperature (°C) + Load (%)
+            Grid cpuCharts = BuildDualCharts(out _cpuChart, out _cpuTempRangeText, out _cpuLoadChart);
+            cpuCharts.Margin = new Thickness(0, 7, 0, 0);
+            sp.Children.Add(cpuCharts);
 
             // Per-core mini grid
             _cpuCoresHeader = new TextBlock
@@ -671,14 +670,9 @@ namespace TempTray
             metrics2.Children.Add(_gpuClockText);
             sp.Children.Add(metrics2);
 
-            Border chartBox = new Border();
-            chartBox.Margin = new Thickness(0, 7, 0, 0);
-            chartBox.CornerRadius = new CornerRadius(5);
-            chartBox.Background = Theme.FreezeBrush(_palette.BarTrack);
-            chartBox.Padding = new Thickness(0, 2, 0, 2);
-            _gpuChart = new SparklineGraph { Height = 36 };
-            chartBox.Child = _gpuChart;
-            sp.Children.Add(chartBox);
+            Grid gpuCharts = BuildDualCharts(out _gpuChart, out _gpuTempRangeText, out _gpuLoadChart);
+            gpuCharts.Margin = new Thickness(0, 7, 0, 0);
+            sp.Children.Add(gpuCharts);
 
             card.Child = sp;
             return card;
@@ -754,6 +748,99 @@ namespace TempTray
 
             sp.Children.Add(r2);
             return sp;
+        }
+
+        private Grid BuildDualCharts(out SparklineGraph tempChart, out TextBlock tempRangeText, out SparklineGraph loadChart)
+        {
+            Grid row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            // Left: Temperature (°C) sparkline
+            StackPanel left = new StackPanel();
+            Grid lHead = new Grid();
+            lHead.Margin = new Thickness(1, 0, 1, 2);
+            lHead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            lHead.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            lHead.Children.Add(new TextBlock
+            {
+                Text = Loc.T("ТЕМПЕРАТУРА", "TEMP (°C)"),
+                FontFamily = Theme.UiFont,
+                FontSize = 8.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(_palette.MutedText)
+            });
+            tempRangeText = new TextBlock
+            {
+                Text = "—",
+                FontFamily = Theme.NumFont,
+                FontSize = 8.5,
+                Foreground = Theme.FreezeBrush(_palette.MutedText)
+            };
+            Grid.SetColumn(tempRangeText, 1);
+            lHead.Children.Add(tempRangeText);
+            left.Children.Add(lHead);
+
+            Border tempBox = new Border();
+            tempBox.CornerRadius = new CornerRadius(5);
+            tempBox.Background = Theme.FreezeBrush(_palette.BarTrack);
+            tempBox.Padding = new Thickness(0, 2, 0, 2);
+            tempChart = new SparklineGraph { Height = 38 };
+            tempBox.Child = tempChart;
+            left.Children.Add(tempBox);
+            Grid.SetColumn(left, 0);
+            row.Children.Add(left);
+
+            // Right: Load (%) sparkline (fixed 0-100% scale)
+            StackPanel right = new StackPanel();
+            Grid rHead = new Grid();
+            rHead.Margin = new Thickness(1, 0, 1, 2);
+            rHead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            rHead.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            rHead.Children.Add(new TextBlock
+            {
+                Text = Loc.T("ЗАГРУЗКА", "LOAD (%)"),
+                FontFamily = Theme.UiFont,
+                FontSize = 8.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(_palette.MutedText)
+            });
+            TextBlock loadRange = new TextBlock
+            {
+                Text = "0–100%",
+                FontFamily = Theme.NumFont,
+                FontSize = 8.5,
+                Foreground = Theme.FreezeBrush(_palette.MutedText)
+            };
+            Grid.SetColumn(loadRange, 1);
+            rHead.Children.Add(loadRange);
+            right.Children.Add(rHead);
+
+            Border loadBox = new Border();
+            loadBox.CornerRadius = new CornerRadius(5);
+            loadBox.Background = Theme.FreezeBrush(_palette.BarTrack);
+            loadBox.Padding = new Thickness(0, 2, 0, 2);
+            loadChart = new SparklineGraph { Height = 38 };
+            loadBox.Child = loadChart;
+            right.Children.Add(loadBox);
+            Grid.SetColumn(right, 2);
+            row.Children.Add(right);
+
+            return row;
+        }
+
+        private static string FormatTempRange(float[] values)
+        {
+            if (values == null || values.Length == 0) return "—";
+            float mn = values[0];
+            float mx = values[0];
+            for (int i = 1; i < values.Length; i++)
+            {
+                if (values[i] < mn) mn = values[i];
+                if (values[i] > mx) mx = values[i];
+            }
+            return string.Format("{0:0}°–{1:0}°", mn, mx);
         }
 
         private ProgressBar BuildThinProgressBar()
@@ -912,7 +999,10 @@ namespace TempTray
                 ? string.Format(CultureInfo.InvariantCulture, "{0:0.00} {1}", _snapshot.CpuClockGhz, ghzLbl)
                 : ("— " + ghzLbl);
 
+            Color loadChartColor = _isLight ? Color.FromRgb(0x4F, 0x46, 0xE5) : Color.FromRgb(0x81, 0x8C, 0xF8);
             _cpuChart.Update(_snapshot.CpuTempHistory, cpuAccent, _palette.ChartGrid, _config.HistorySize);
+            if (_cpuTempRangeText != null) _cpuTempRangeText.Text = FormatTempRange(_snapshot.CpuTempHistory);
+            if (_cpuLoadChart != null) _cpuLoadChart.Update(_snapshot.CpuLoadHistory, loadChartColor, _palette.ChartGrid, _config.HistorySize, true, 0f, 100f);
 
             _cpuAdminBanner.Visibility = (!_snapshot.CpuTempAvailable && _snapshot.CpuNeedsAdmin)
                 ? Visibility.Visible
@@ -1006,6 +1096,8 @@ namespace TempTray
                 : ("— " + mhzLbl);
 
             _gpuChart.Update(_snapshot.GpuTempHistory, gpuAccent, _palette.ChartGrid, _config.HistorySize);
+            if (_gpuTempRangeText != null) _gpuTempRangeText.Text = FormatTempRange(_snapshot.GpuTempHistory);
+            if (_gpuLoadChart != null) _gpuLoadChart.Update(_snapshot.GpuLoadHistory, loadChartColor, _palette.ChartGrid, _config.HistorySize, true, 0f, 100f);
 
             UpdateToggleHighlights();
         }

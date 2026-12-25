@@ -54,7 +54,9 @@ namespace TempTray
 
         // History
         public float[] CpuTempHistory { get; set; }
+        public float[] CpuLoadHistory { get; set; }
         public float[] GpuTempHistory { get; set; }
+        public float[] GpuLoadHistory { get; set; }
 
         public bool IsElevated { get; set; }
 
@@ -68,7 +70,9 @@ namespace TempTray
             GpuMaxTempC = -1;
             CpuCoreTempsC = new int[0];
             CpuTempHistory = new float[0];
+            CpuLoadHistory = new float[0];
             GpuTempHistory = new float[0];
+            GpuLoadHistory = new float[0];
             CpuStatusText = "";
             GpuStatusText = "";
             CpuDiagnostic = "";
@@ -159,7 +163,9 @@ namespace TempTray
         private int _gpuMin = -1;
         private int _gpuMax = -1;
         private readonly List<float> _cpuHistory = new List<float>();
+        private readonly List<float> _cpuLoadHistory = new List<float>();
         private readonly List<float> _gpuHistory = new List<float>();
+        private readonly List<float> _gpuLoadHistory = new List<float>();
 
         private bool _disposed;
 
@@ -933,7 +939,7 @@ namespace TempTray
                     }
                 }
 
-                // Track Min/Max & history
+                // Track Min/Max & history (temperatures + loads)
                 if (snap.CpuTempAvailable)
                 {
                     if (_cpuMin < 0 || snap.CpuTempC < _cpuMin) _cpuMin = snap.CpuTempC;
@@ -941,12 +947,17 @@ namespace TempTray
                     _cpuHistory.Add(snap.CpuTempC);
                     while (_cpuHistory.Count > _historyCapacity) _cpuHistory.RemoveAt(0);
                 }
+                _cpuLoadHistory.Add((float)Math.Max(0.0, Math.Min(100.0, snap.CpuLoadPercent)));
+                while (_cpuLoadHistory.Count > _historyCapacity) _cpuLoadHistory.RemoveAt(0);
+
                 if (snap.GpuTempAvailable)
                 {
                     if (_gpuMin < 0 || snap.GpuTempC < _gpuMin) _gpuMin = snap.GpuTempC;
                     if (_gpuMax < 0 || snap.GpuTempC > _gpuMax) _gpuMax = snap.GpuTempC;
                     _gpuHistory.Add(snap.GpuTempC);
                     while (_gpuHistory.Count > _historyCapacity) _gpuHistory.RemoveAt(0);
+                    _gpuLoadHistory.Add((float)Math.Max(0.0, Math.Min(100.0, (double)snap.GpuLoadPercent)));
+                    while (_gpuLoadHistory.Count > _historyCapacity) _gpuLoadHistory.RemoveAt(0);
                 }
 
                 snap.CpuMinTempC = _cpuMin;
@@ -954,7 +965,9 @@ namespace TempTray
                 snap.GpuMinTempC = _gpuMin;
                 snap.GpuMaxTempC = _gpuMax;
                 snap.CpuTempHistory = _cpuHistory.ToArray();
+                snap.CpuLoadHistory = _cpuLoadHistory.ToArray();
                 snap.GpuTempHistory = _gpuHistory.ToArray();
+                snap.GpuLoadHistory = _gpuLoadHistory.ToArray();
 
                 return snap;
             }
