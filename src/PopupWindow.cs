@@ -658,11 +658,12 @@ namespace TempTray
 
             Grid metrics1 = new Grid();
             metrics1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            metrics1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            metrics1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             metrics1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             _gpuLoadText = MakeMetricText("Загрузка —%");
-            _gpuPowerText = MakeMetricText("— Вт");
+            _gpuPowerText = MakeMetricText("");
             _gpuPowerText.HorizontalAlignment = HorizontalAlignment.Center;
+            _gpuPowerText.Visibility = Visibility.Collapsed;
             _gpuFanText = MakeMetricText("Кулер —%");
             _gpuFanText.HorizontalAlignment = HorizontalAlignment.Right;
             Grid.SetColumn(_gpuLoadText, 0);
@@ -1272,11 +1273,20 @@ namespace TempTray
             _gpuLoadBar.Foreground = Theme.FreezeBrush(gpuAccent);
             _gpuLoadText.Text = string.Format("{0} {1}%", loadLbl, _snapshot.GpuLoadPercent);
             if (_snapshot.GpuPowerW > 0.1)
+            {
                 _gpuPowerText.Text = string.Format(CultureInfo.InvariantCulture, "{0:0} {1}", _snapshot.GpuPowerW, wattLbl);
+                _gpuPowerText.Visibility = Visibility.Visible;
+            }
             else if (_snapshot.GpuPowerPercentAvailable)
+            {
                 _gpuPowerText.Text = string.Format(CultureInfo.InvariantCulture, "{0:0}% TDP", _snapshot.GpuPowerPercent);
+                _gpuPowerText.Visibility = Visibility.Visible;
+            }
             else
-                _gpuPowerText.Text = "— " + wattLbl;
+            {
+                _gpuPowerText.Text = "";
+                _gpuPowerText.Visibility = Visibility.Collapsed;
+            }
             _gpuFanText.Text = _snapshot.GpuFanAvailable
                 ? string.Format("{0} {1}%", fanLbl, _snapshot.GpuFanPercent)
                 : (fanLbl + " —");
