@@ -684,20 +684,20 @@ namespace TempTray
         {
             StackPanel sp = new StackPanel();
 
-            // Row 1: sleek recessed segmented controls for layout and refresh interval
+            // Row 1: full-width edge-to-edge segmented controls (zero dead gap in the middle!)
             Grid r1 = new Grid();
-            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.55, GridUnitType.Star) });
+            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
 
             Border layoutTrack = MakeSegmentTrack();
-            StackPanel layoutGroup = new StackPanel { Orientation = Orientation.Horizontal };
-            _btnStacked = MakeSegmentButton(Loc.T("2 стр.", "2 rows"), 11.0, new Thickness(10, 4, 10, 4));
+            UniformGrid layoutGroup = new UniformGrid { Columns = 3, Rows = 1 };
+            _btnStacked = MakeSegmentButton(Loc.T("2 стр.", "2 rows"), 11.0, new Thickness(4, 0, 4, 0));
             _btnStacked.Click += delegate { if (LayoutChanged != null) LayoutChanged(WidgetLayoutMode.Stacked); };
-            _btnHoriz = MakeSegmentButton(Loc.T("1 стр.", "1 row"), 11.0, new Thickness(10, 4, 10, 4));
+            _btnHoriz = MakeSegmentButton(Loc.T("1 стр.", "1 row"), 11.0, new Thickness(4, 0, 4, 0));
             _btnHoriz.Margin = new Thickness(2, 0, 2, 0);
             _btnHoriz.Click += delegate { if (LayoutChanged != null) LayoutChanged(WidgetLayoutMode.Horizontal); };
-            _btnCompact = MakeSegmentButton(Loc.T("Комп.", "Mini"), 11.0, new Thickness(10, 4, 10, 4));
+            _btnCompact = MakeSegmentButton(Loc.T("Комп.", "Mini"), 11.0, new Thickness(4, 0, 4, 0));
             _btnCompact.Click += delegate { if (LayoutChanged != null) LayoutChanged(WidgetLayoutMode.Compact); };
             layoutGroup.Children.Add(_btnStacked);
             layoutGroup.Children.Add(_btnHoriz);
@@ -708,13 +708,13 @@ namespace TempTray
 
             string sUnit = Loc.T("с", "s");
             Border ivTrack = MakeSegmentTrack();
-            StackPanel ivGroup = new StackPanel { Orientation = Orientation.Horizontal };
-            _btnIv1 = MakeSegmentButton("1" + sUnit, 11.0, new Thickness(9, 4, 9, 4));
+            UniformGrid ivGroup = new UniformGrid { Columns = 3, Rows = 1 };
+            _btnIv1 = MakeSegmentButton("1" + sUnit, 11.0, new Thickness(2, 0, 2, 0));
             _btnIv1.Click += delegate { if (IntervalChanged != null) IntervalChanged(1000); };
-            _btnIv2 = MakeSegmentButton("2" + sUnit, 11.0, new Thickness(9, 4, 9, 4));
+            _btnIv2 = MakeSegmentButton("2" + sUnit, 11.0, new Thickness(2, 0, 2, 0));
             _btnIv2.Margin = new Thickness(2, 0, 2, 0);
             _btnIv2.Click += delegate { if (IntervalChanged != null) IntervalChanged(2000); };
-            _btnIv5 = MakeSegmentButton("5" + sUnit, 11.0, new Thickness(9, 4, 9, 4));
+            _btnIv5 = MakeSegmentButton("5" + sUnit, 11.0, new Thickness(2, 0, 2, 0));
             _btnIv5.Click += delegate { if (IntervalChanged != null) IntervalChanged(5000); };
             ivGroup.Children.Add(_btnIv1);
             ivGroup.Children.Add(_btnIv2);
@@ -725,22 +725,24 @@ namespace TempTray
 
             sp.Children.Add(r1);
 
-            // Row 2: crisp bordered action buttons with uniform height and semantic states
+            // Row 2: full-width edge-to-edge action buttons aligned with the cards above
             Grid r2 = new Grid();
-            r2.Margin = new Thickness(0, 8, 0, 0);
-            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            r2.Margin = new Thickness(0, 7, 0, 0);
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.42, GridUnitType.Star) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(7) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.12, GridUnitType.Star) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(7) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.76, GridUnitType.Star) });
 
             _btnReset = MakeActionButton(Loc.T("↻  Сброс мин/макс", "↻  Reset min/max"), false);
-            _btnReset.HorizontalAlignment = HorizontalAlignment.Left;
+            _btnReset.HorizontalAlignment = HorizontalAlignment.Stretch;
             _btnReset.Click += delegate { if (ResetMinMaxRequested != null) ResetMinMaxRequested(); };
             Grid.SetColumn(_btnReset, 0);
             r2.Children.Add(_btnReset);
 
             _btnAutostart = MakeActionButton("", false);
-            StackPanel autoSp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _btnAutostart.HorizontalAlignment = HorizontalAlignment.Stretch;
+            StackPanel autoSp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             _autostartDot = new Ellipse
             {
                 Width = 6,
@@ -758,14 +760,14 @@ namespace TempTray
             autoSp.Children.Add(_autostartDot);
             autoSp.Children.Add(_autostartLabel);
             _btnAutostart.Content = autoSp;
-            _btnAutostart.Margin = new Thickness(0, 0, 6, 0);
             _btnAutostart.Click += delegate { if (ToggleAutostartRequested != null) ToggleAutostartRequested(); };
             Grid.SetColumn(_btnAutostart, 2);
             r2.Children.Add(_btnAutostart);
 
             _btnExit = MakeActionButton(Loc.T("Выход", "Exit"), true);
+            _btnExit.HorizontalAlignment = HorizontalAlignment.Stretch;
             _btnExit.Click += delegate { if (ExitRequested != null) ExitRequested(); };
-            Grid.SetColumn(_btnExit, 3);
+            Grid.SetColumn(_btnExit, 4);
             r2.Children.Add(_btnExit);
 
             sp.Children.Add(r2);
@@ -776,10 +778,10 @@ namespace TempTray
         {
             Border track = new Border();
             track.CornerRadius = new CornerRadius(8);
-            track.Padding = new Thickness(2.5);
+            track.Padding = new Thickness(3);
             track.BorderThickness = new Thickness(1);
-            track.Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x10, 0x00, 0x00, 0x00) : Color.FromRgb(0x14, 0x16, 0x1C));
-            track.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x18, 0x00, 0x00, 0x00) : Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF));
+            track.Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x0D, 0x00, 0x00, 0x00) : Color.FromRgb(0x13, 0x15, 0x1B));
+            track.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x14, 0x00, 0x00, 0x00) : Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
             return track;
         }
 
@@ -795,7 +797,8 @@ namespace TempTray
             btn.BorderBrush = Brushes.Transparent;
             btn.Foreground = Theme.FreezeBrush(_palette.MutedText);
             btn.Cursor = Cursors.Hand;
-            btn.Height = 24;
+            btn.Height = 26;
+            btn.HorizontalAlignment = HorizontalAlignment.Stretch;
             btn.Tag = "off";
 
             ControlTemplate tpl = new ControlTemplate(typeof(Button));
@@ -831,11 +834,11 @@ namespace TempTray
             btn.FontSize = 11.0;
             btn.FontWeight = FontWeights.Medium;
             btn.Foreground = Theme.FreezeBrush(_isLight ? Color.FromRgb(0x37, 0x41, 0x51) : Color.FromRgb(0xD8, 0xDC, 0xE4));
-            btn.Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0xD8, 0xFF, 0xFF, 0xFF) : Color.FromRgb(0x23, 0x27, 0x30));
-            btn.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x22, 0x00, 0x00, 0x00) : Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+            btn.Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0xE0, 0xFF, 0xFF, 0xFF) : Color.FromRgb(0x23, 0x26, 0x2E));
+            btn.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x1A, 0x00, 0x00, 0x00) : Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
             btn.BorderThickness = new Thickness(1);
-            btn.Padding = new Thickness(11, 0, 11, 0);
-            btn.Height = 29;
+            btn.Padding = new Thickness(6, 0, 6, 0);
+            btn.Height = 32;
             btn.Cursor = Cursors.Hand;
 
             ControlTemplate tpl = new ControlTemplate(typeof(Button));
@@ -877,8 +880,8 @@ namespace TempTray
             btn.Tag = active ? "on" : "off";
             if (active)
             {
-                btn.Background = Theme.FreezeBrush(_isLight ? Color.FromRgb(0xFF, 0xFF, 0xFF) : Color.FromRgb(0x2A, 0x30, 0x3C));
-                btn.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x26, 0x00, 0x00, 0x00) : Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF));
+                btn.Background = Theme.FreezeBrush(_isLight ? Color.FromRgb(0xFF, 0xFF, 0xFF) : Color.FromRgb(0x27, 0x2C, 0x36));
+                btn.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x1E, 0x00, 0x00, 0x00) : Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
                 btn.Foreground = Theme.FreezeBrush(_isLight ? Color.FromRgb(0x0F, 0x17, 0x2A) : Color.FromRgb(0xF8, 0xFA, 0xFC));
                 btn.FontWeight = FontWeights.SemiBold;
             }
@@ -1075,8 +1078,8 @@ namespace TempTray
             {
                 if (_autostartEnabled)
                 {
-                    _btnAutostart.Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x1E, 0x05, 0x96, 0x69) : Color.FromArgb(0x1E, 0x34, 0xD3, 0x99));
-                    _btnAutostart.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x55, 0x05, 0x96, 0x69) : Color.FromArgb(0x52, 0x34, 0xD3, 0x99));
+                    _btnAutostart.Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x18, 0x05, 0x96, 0x69) : Color.FromArgb(0x18, 0x34, 0xD3, 0x99));
+                    _btnAutostart.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x40, 0x05, 0x96, 0x69) : Color.FromArgb(0x3D, 0x34, 0xD3, 0x99));
                     if (_autostartDot != null) _autostartDot.Fill = Theme.FreezeBrush(_isLight ? Color.FromRgb(0x05, 0x96, 0x69) : Color.FromRgb(0x34, 0xD3, 0x99));
                     if (_autostartLabel != null)
                     {
@@ -1086,8 +1089,8 @@ namespace TempTray
                 }
                 else
                 {
-                    _btnAutostart.Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0xD8, 0xFF, 0xFF, 0xFF) : Color.FromRgb(0x23, 0x27, 0x30));
-                    _btnAutostart.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x22, 0x00, 0x00, 0x00) : Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+                    _btnAutostart.Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0xE0, 0xFF, 0xFF, 0xFF) : Color.FromRgb(0x23, 0x26, 0x2E));
+                    _btnAutostart.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x1A, 0x00, 0x00, 0x00) : Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
                     if (_autostartDot != null) _autostartDot.Fill = Theme.FreezeBrush(Color.FromRgb(0x6B, 0x72, 0x80));
                     if (_autostartLabel != null)
                     {
