@@ -367,6 +367,9 @@ namespace TempTray
             UIElement colorDlgEl = WidgetWindow.BuildCustomPillColorContent(pvColorCfg, false, null, null, null);
             SaveElementPng(colorDlgEl, 356, 300, Path.Combine(outDir, "color_dialog.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
 
+            UIElement popUpdEl = pop.BuildPreviewElement(normal, cfg, false, "v1.4.3");
+            SaveElementPng(popUpdEl, 368, 490, Path.Combine(outDir, "popup_update.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
+
             return 0;
         }
 
@@ -446,6 +449,8 @@ namespace TempTray
 
         private SensorSnapshot _latestSnap;
         private int _pollingFlag;
+        private int _checkingUpdate;
+        private DateTime _lastUpdateCheckUtc = DateTime.MinValue;
         private int _autostartBusy;
         private bool _autostartState;
         private bool _taskInstalled;
@@ -504,7 +509,7 @@ namespace TempTray
             });
 
             _pollTimer = new Timer(OnPollTick, null, _config.IntervalMs, _config.IntervalMs);
-            _updateTimer = new Timer(OnUpdateCheckTick, null, 15000, 6 * 60 * 60 * 1000);
+            _updateTimer = new Timer(OnUpdateCheckTick, null, 10000, 60 * 60 * 1000);
 
             _positionTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher);
             _positionTimer.Interval = TimeSpan.FromMilliseconds(300);
@@ -721,15 +726,24 @@ namespace TempTray
         private void OnUpdateCheckTick(object state)
         {
             if (_shuttingDown) return;
-            string tag, url;
-            if (UpdateChecker.TryCheckLatest(out tag, out url))
+            if (Interlocked.Exchange(ref _checkingUpdate, 1) == 1) return;
+            try
             {
-                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+                _lastUpdateCheckUtc = DateTime.UtcNow;
+                string tag, url;
+                if (UpdateChecker.TryCheckLatest(out tag, out url))
                 {
-                    if (_shuttingDown) return;
-                    if (_popup != null) _popup.SetAvailableUpdate(tag, url);
-                    if (_widget != null) _widget.SetAvailableUpdate(tag);
-                }));
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+                    {
+                        if (_shuttingDown) return;
+                        if (_popup != null) _popup.SetAvailableUpdate(tag, url);
+                        if (_widget != null) _widget.SetAvailableUpdate(tag);
+                    }));
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _checkingUpdate, 0);
             }
         }
 
@@ -795,6 +809,8 @@ namespace TempTray
         {
             _widget.CloseOpenMenu();
             SyncAutostartFromSystem();
+            if ((DateTime.UtcNow - _lastUpdateCheckUtc).TotalMinutes >= 10.0)
+                ThreadPool.QueueUserWorkItem(OnUpdateCheckTick);
             IntPtr tbHwnd;
             TaskbarInterop.RECT tbRect;
             TaskbarInterop.RECT trayRect;
