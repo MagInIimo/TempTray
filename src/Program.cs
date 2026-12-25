@@ -359,6 +359,14 @@ namespace TempTray
             UIElement supportEnEl = PopupWindow.BuildSupportDialogContent(false, null);
             SaveElementPng(supportEnEl, 486, 520, Path.Combine(outDir, "support_dialog_en.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
 
+            Loc.SetLanguage("ru");
+            AppConfig pvColorCfg = new AppConfig();
+            pvColorCfg.PillCustomColor = "#1D4ED8";
+            pvColorCfg.PillCustomOpacity = 65;
+            pvColorCfg.PillShowBorder = true;
+            UIElement colorDlgEl = WidgetWindow.BuildCustomPillColorContent(pvColorCfg, false, null, null, null);
+            SaveElementPng(colorDlgEl, 356, 300, Path.Combine(outDir, "color_dialog.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
+
             return 0;
         }
 
@@ -592,14 +600,6 @@ namespace TempTray
                 _config.Save();
                 _widget.ApplyConfigChanges();
                 UpdatePositionAndZOrder(true);
-            };
-            _widget.ToggleBackgroundRequested += delegate
-            {
-                bool next = _config.GetEffectivePillStyle() == "transparent";
-                _config.UseSubtleBackground = next;
-                _config.PillStyle = next ? "subtle" : "transparent";
-                _config.Save();
-                _widget.ApplyConfigChanges();
             };
             _widget.PillStyleChanged += delegate(string style)
             {
