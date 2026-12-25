@@ -61,6 +61,8 @@ namespace TempTray
         private Button _btnReset;
         private Button _btnAutostart;
         private Button _btnExit;
+        private Ellipse _autostartDot;
+        private TextBlock _autostartLabel;
         private Border _statusPill;
 
         public DateTime LastClosedUtc { get; private set; }
@@ -682,72 +684,211 @@ namespace TempTray
         {
             StackPanel sp = new StackPanel();
 
-            // Row 1: layout toggles + interval toggles
+            // Row 1: sleek recessed segmented controls for layout and refresh interval
             Grid r1 = new Grid();
             r1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             r1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+            Border layoutTrack = MakeSegmentTrack();
             StackPanel layoutGroup = new StackPanel { Orientation = Orientation.Horizontal };
-            _btnStacked = MakeSmallButton(Loc.T("2 стр.", "2 rows"));
-            _btnStacked.Margin = new Thickness(0, 0, 3, 0);
+            _btnStacked = MakeSegmentButton(Loc.T("2 стр.", "2 rows"), 11.0, new Thickness(10, 4, 10, 4));
             _btnStacked.Click += delegate { if (LayoutChanged != null) LayoutChanged(WidgetLayoutMode.Stacked); };
-            _btnHoriz = MakeSmallButton(Loc.T("1 стр.", "1 row"));
-            _btnHoriz.Margin = new Thickness(0, 0, 3, 0);
+            _btnHoriz = MakeSegmentButton(Loc.T("1 стр.", "1 row"), 11.0, new Thickness(10, 4, 10, 4));
+            _btnHoriz.Margin = new Thickness(2, 0, 2, 0);
             _btnHoriz.Click += delegate { if (LayoutChanged != null) LayoutChanged(WidgetLayoutMode.Horizontal); };
-            _btnCompact = MakeSmallButton(Loc.T("Комп.", "Mini"));
+            _btnCompact = MakeSegmentButton(Loc.T("Комп.", "Mini"), 11.0, new Thickness(10, 4, 10, 4));
             _btnCompact.Click += delegate { if (LayoutChanged != null) LayoutChanged(WidgetLayoutMode.Compact); };
             layoutGroup.Children.Add(_btnStacked);
             layoutGroup.Children.Add(_btnHoriz);
             layoutGroup.Children.Add(_btnCompact);
-            Grid.SetColumn(layoutGroup, 0);
-            r1.Children.Add(layoutGroup);
+            layoutTrack.Child = layoutGroup;
+            Grid.SetColumn(layoutTrack, 0);
+            r1.Children.Add(layoutTrack);
 
             string sUnit = Loc.T("с", "s");
+            Border ivTrack = MakeSegmentTrack();
             StackPanel ivGroup = new StackPanel { Orientation = Orientation.Horizontal };
-            _btnIv1 = MakeSmallButton("1" + sUnit);
-            _btnIv1.Margin = new Thickness(0, 0, 3, 0);
+            _btnIv1 = MakeSegmentButton("1" + sUnit, 11.0, new Thickness(9, 4, 9, 4));
             _btnIv1.Click += delegate { if (IntervalChanged != null) IntervalChanged(1000); };
-            _btnIv2 = MakeSmallButton("2" + sUnit);
-            _btnIv2.Margin = new Thickness(0, 0, 3, 0);
+            _btnIv2 = MakeSegmentButton("2" + sUnit, 11.0, new Thickness(9, 4, 9, 4));
+            _btnIv2.Margin = new Thickness(2, 0, 2, 0);
             _btnIv2.Click += delegate { if (IntervalChanged != null) IntervalChanged(2000); };
-            _btnIv5 = MakeSmallButton("5" + sUnit);
+            _btnIv5 = MakeSegmentButton("5" + sUnit, 11.0, new Thickness(9, 4, 9, 4));
             _btnIv5.Click += delegate { if (IntervalChanged != null) IntervalChanged(5000); };
             ivGroup.Children.Add(_btnIv1);
             ivGroup.Children.Add(_btnIv2);
             ivGroup.Children.Add(_btnIv5);
-            Grid.SetColumn(ivGroup, 2);
-            r1.Children.Add(ivGroup);
+            ivTrack.Child = ivGroup;
+            Grid.SetColumn(ivTrack, 2);
+            r1.Children.Add(ivTrack);
 
             sp.Children.Add(r1);
 
-            // Row 2: actions
+            // Row 2: crisp bordered action buttons with uniform height and semantic states
             Grid r2 = new Grid();
-            r2.Margin = new Thickness(0, 7, 0, 0);
+            r2.Margin = new Thickness(0, 8, 0, 0);
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            _btnReset = MakeSmallButton(Loc.T("Сброс мин/макс", "Reset min/max"));
+            _btnReset = MakeActionButton(Loc.T("↻  Сброс мин/макс", "↻  Reset min/max"), false);
             _btnReset.HorizontalAlignment = HorizontalAlignment.Left;
             _btnReset.Click += delegate { if (ResetMinMaxRequested != null) ResetMinMaxRequested(); };
             Grid.SetColumn(_btnReset, 0);
             r2.Children.Add(_btnReset);
 
-            _btnAutostart = MakeSmallButton(Loc.T("Автозапуск", "Autostart"));
-            _btnAutostart.Margin = new Thickness(0, 0, 5, 0);
+            _btnAutostart = MakeActionButton("", false);
+            StackPanel autoSp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _autostartDot = new Ellipse
+            {
+                Width = 6,
+                Height = 6,
+                Margin = new Thickness(0, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _autostartLabel = new TextBlock
+            {
+                Text = Loc.T("Автозапуск", "Autostart"),
+                FontFamily = Theme.UiFont,
+                FontSize = 11.0,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            autoSp.Children.Add(_autostartDot);
+            autoSp.Children.Add(_autostartLabel);
+            _btnAutostart.Content = autoSp;
+            _btnAutostart.Margin = new Thickness(0, 0, 6, 0);
             _btnAutostart.Click += delegate { if (ToggleAutostartRequested != null) ToggleAutostartRequested(); };
             Grid.SetColumn(_btnAutostart, 2);
             r2.Children.Add(_btnAutostart);
 
-            _btnExit = MakeSmallButton(Loc.T("Выход", "Exit"));
+            _btnExit = MakeActionButton(Loc.T("Выход", "Exit"), true);
             _btnExit.Click += delegate { if (ExitRequested != null) ExitRequested(); };
             Grid.SetColumn(_btnExit, 3);
             r2.Children.Add(_btnExit);
 
             sp.Children.Add(r2);
             return sp;
+        }
+
+        private Border MakeSegmentTrack()
+        {
+            Border track = new Border();
+            track.CornerRadius = new CornerRadius(8);
+            track.Padding = new Thickness(2.5);
+            track.BorderThickness = new Thickness(1);
+            track.Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x10, 0x00, 0x00, 0x00) : Color.FromRgb(0x14, 0x16, 0x1C));
+            track.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x18, 0x00, 0x00, 0x00) : Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF));
+            return track;
+        }
+
+        private Button MakeSegmentButton(string text, double fontSize, Thickness padding)
+        {
+            Button btn = new Button();
+            btn.Content = text;
+            btn.FontFamily = Theme.UiFont;
+            btn.FontSize = fontSize;
+            btn.Padding = padding;
+            btn.BorderThickness = new Thickness(1);
+            btn.Background = Brushes.Transparent;
+            btn.BorderBrush = Brushes.Transparent;
+            btn.Foreground = Theme.FreezeBrush(_palette.MutedText);
+            btn.Cursor = Cursors.Hand;
+            btn.Height = 24;
+            btn.Tag = "off";
+
+            ControlTemplate tpl = new ControlTemplate(typeof(Button));
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
+            bd.Name = "bd";
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(5.5));
+            bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+
+            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            bd.AppendChild(cp);
+            tpl.VisualTree = bd;
+
+            MultiTrigger hoverOff = new MultiTrigger();
+            hoverOff.Conditions.Add(new Condition { Property = Button.IsMouseOverProperty, Value = true });
+            hoverOff.Conditions.Add(new Condition { Property = Button.TagProperty, Value = "off" });
+            hoverOff.Setters.Add(new Setter(Border.BackgroundProperty, Theme.FreezeBrush(_isLight ? Color.FromArgb(0x0E, 0x00, 0x00, 0x00) : Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF)), "bd"));
+            tpl.Triggers.Add(hoverOff);
+
+            btn.Template = tpl;
+            return btn;
+        }
+
+        private Button MakeActionButton(string text, bool isDangerHover)
+        {
+            Button btn = new Button();
+            btn.Content = text;
+            btn.FontFamily = Theme.UiFont;
+            btn.FontSize = 11.0;
+            btn.FontWeight = FontWeights.Medium;
+            btn.Foreground = Theme.FreezeBrush(_isLight ? Color.FromRgb(0x37, 0x41, 0x51) : Color.FromRgb(0xD8, 0xDC, 0xE4));
+            btn.Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0xD8, 0xFF, 0xFF, 0xFF) : Color.FromRgb(0x23, 0x27, 0x30));
+            btn.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x22, 0x00, 0x00, 0x00) : Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+            btn.BorderThickness = new Thickness(1);
+            btn.Padding = new Thickness(11, 0, 11, 0);
+            btn.Height = 29;
+            btn.Cursor = Cursors.Hand;
+
+            ControlTemplate tpl = new ControlTemplate(typeof(Button));
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
+            bd.Name = "bd";
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+            bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+
+            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            bd.AppendChild(cp);
+            tpl.VisualTree = bd;
+
+            Trigger hover = new Trigger { Property = Button.IsMouseOverProperty, Value = true };
+            if (isDangerHover)
+            {
+                hover.Setters.Add(new Setter(Border.BackgroundProperty, Theme.FreezeBrush(_isLight ? Color.FromArgb(0x22, 0xDC, 0x26, 0x26) : Color.FromArgb(0x2E, 0xF8, 0x71, 0x71)), "bd"));
+                hover.Setters.Add(new Setter(Border.BorderBrushProperty, Theme.FreezeBrush(_isLight ? Color.FromArgb(0x55, 0xDC, 0x26, 0x26) : Color.FromArgb(0x66, 0xF8, 0x71, 0x71)), "bd"));
+                hover.Setters.Add(new Setter(Button.ForegroundProperty, Theme.FreezeBrush(_isLight ? Color.FromRgb(0xB9, 0x1C, 0x1C) : Color.FromRgb(0xFC, 0xA5, 0xA5))));
+            }
+            else
+            {
+                hover.Setters.Add(new Setter(Border.BackgroundProperty, Theme.FreezeBrush(_isLight ? Color.FromRgb(0xFF, 0xFF, 0xFF) : Color.FromRgb(0x2C, 0x31, 0x3D)), "bd"));
+                hover.Setters.Add(new Setter(Border.BorderBrushProperty, Theme.FreezeBrush(_isLight ? Color.FromArgb(0x36, 0x00, 0x00, 0x00) : Color.FromArgb(0x34, 0xFF, 0xFF, 0xFF)), "bd"));
+            }
+            tpl.Triggers.Add(hover);
+
+            btn.Template = tpl;
+            return btn;
+        }
+
+        private void ApplySegmentState(Button btn, bool active)
+        {
+            if (btn == null) return;
+            btn.Tag = active ? "on" : "off";
+            if (active)
+            {
+                btn.Background = Theme.FreezeBrush(_isLight ? Color.FromRgb(0xFF, 0xFF, 0xFF) : Color.FromRgb(0x2A, 0x30, 0x3C));
+                btn.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x26, 0x00, 0x00, 0x00) : Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF));
+                btn.Foreground = Theme.FreezeBrush(_isLight ? Color.FromRgb(0x0F, 0x17, 0x2A) : Color.FromRgb(0xF8, 0xFA, 0xFC));
+                btn.FontWeight = FontWeights.SemiBold;
+            }
+            else
+            {
+                btn.Background = Brushes.Transparent;
+                btn.BorderBrush = Brushes.Transparent;
+                btn.Foreground = Theme.FreezeBrush(_isLight ? Color.FromRgb(0x6B, 0x72, 0x80) : Color.FromRgb(0x94, 0x9C, 0xAA));
+                btn.FontWeight = FontWeights.Normal;
+            }
         }
 
         private Grid BuildDualCharts(out SparklineGraph tempChart, out TextBlock tempRangeText, out SparklineGraph loadChart)
@@ -922,19 +1063,38 @@ namespace TempTray
         public void UpdateToggleHighlights()
         {
             WidgetLayoutMode mode = _config.GetLayoutMode();
-            _btnStacked.Background = Theme.FreezeBrush(mode == WidgetLayoutMode.Stacked ? _palette.ButtonActiveBg : _palette.ButtonBg);
-            _btnHoriz.Background = Theme.FreezeBrush(mode == WidgetLayoutMode.Horizontal ? _palette.ButtonActiveBg : _palette.ButtonBg);
-            _btnCompact.Background = Theme.FreezeBrush(mode == WidgetLayoutMode.Compact ? _palette.ButtonActiveBg : _palette.ButtonBg);
+            ApplySegmentState(_btnStacked, mode == WidgetLayoutMode.Stacked);
+            ApplySegmentState(_btnHoriz, mode == WidgetLayoutMode.Horizontal);
+            ApplySegmentState(_btnCompact, mode == WidgetLayoutMode.Compact);
 
-            _btnIv1.Background = Theme.FreezeBrush(_config.IntervalMs == 1000 ? _palette.ButtonActiveBg : _palette.ButtonBg);
-            _btnIv2.Background = Theme.FreezeBrush(_config.IntervalMs == 2000 ? _palette.ButtonActiveBg : _palette.ButtonBg);
-            _btnIv5.Background = Theme.FreezeBrush(_config.IntervalMs == 5000 ? _palette.ButtonActiveBg : _palette.ButtonBg);
+            ApplySegmentState(_btnIv1, _config.IntervalMs == 1000);
+            ApplySegmentState(_btnIv2, _config.IntervalMs == 2000);
+            ApplySegmentState(_btnIv5, _config.IntervalMs == 5000);
 
             if (_btnAutostart != null)
             {
-                _btnAutostart.Background = Theme.FreezeBrush(_autostartEnabled ? _palette.ButtonActiveBg : _palette.ButtonBg);
-                string autoLbl = Loc.T("Автозапуск", "Autostart");
-                _btnAutostart.Content = _autostartEnabled ? (autoLbl + " ✓") : autoLbl;
+                if (_autostartEnabled)
+                {
+                    _btnAutostart.Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x1E, 0x05, 0x96, 0x69) : Color.FromArgb(0x1E, 0x34, 0xD3, 0x99));
+                    _btnAutostart.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x55, 0x05, 0x96, 0x69) : Color.FromArgb(0x52, 0x34, 0xD3, 0x99));
+                    if (_autostartDot != null) _autostartDot.Fill = Theme.FreezeBrush(_isLight ? Color.FromRgb(0x05, 0x96, 0x69) : Color.FromRgb(0x34, 0xD3, 0x99));
+                    if (_autostartLabel != null)
+                    {
+                        _autostartLabel.Foreground = Theme.FreezeBrush(_isLight ? Color.FromRgb(0x06, 0x5F, 0x46) : Color.FromRgb(0xD1, 0xFA, 0xE5));
+                        _autostartLabel.FontWeight = FontWeights.Medium;
+                    }
+                }
+                else
+                {
+                    _btnAutostart.Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0xD8, 0xFF, 0xFF, 0xFF) : Color.FromRgb(0x23, 0x27, 0x30));
+                    _btnAutostart.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x22, 0x00, 0x00, 0x00) : Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+                    if (_autostartDot != null) _autostartDot.Fill = Theme.FreezeBrush(Color.FromRgb(0x6B, 0x72, 0x80));
+                    if (_autostartLabel != null)
+                    {
+                        _autostartLabel.Foreground = Theme.FreezeBrush(_isLight ? Color.FromRgb(0x4B, 0x55, 0x63) : Color.FromRgb(0x9C, 0xA3, 0xAF));
+                        _autostartLabel.FontWeight = FontWeights.Medium;
+                    }
+                }
             }
         }
 
