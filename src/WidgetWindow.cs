@@ -145,6 +145,9 @@ namespace TempTray
             TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
 
             _contentHost = new Grid();
+            // CRITICAL: keep child visuals non-hit-testable so polling rebuilds (Children.Clear)
+            // never swallow clicks mid-press — _pill always owns 100% of clicks reliably!
+            _contentHost.IsHitTestVisible = false;
 
             _pill = new Border();
             _pill.CornerRadius = new CornerRadius(6);
@@ -172,7 +175,7 @@ namespace TempTray
 
             MouseEnter += OnHoverEnter;
             MouseLeave += OnHoverLeave;
-            MouseLeftButtonUp += OnLeftClick;
+            PreviewMouseLeftButtonDown += OnLeftClick;
             MouseRightButtonUp += OnRightClick;
 
             UpdateVisualContent(true);
@@ -329,6 +332,7 @@ namespace TempTray
         private void OnLeftClick(object sender, MouseButtonEventArgs e)
         {
             CloseOpenMenu();
+            e.Handled = true;
             Action handler = TogglePopupRequested;
             if (handler != null) handler();
         }

@@ -78,6 +78,7 @@ namespace TempTray
         private bool _autostartEnabled;
         private System.Windows.Threading.DispatcherTimer _dismissTimer;
         private IntPtr _openedFg;
+        private DateTime _openedUtc = DateTime.MinValue;
         private bool _suppressSizeReposition;
         private TextBlock[] _coreNameLabels = new TextBlock[0];
         private TextBlock[] _coreValLabels = new TextBlock[0];
@@ -126,9 +127,16 @@ namespace TempTray
 
             BuildUi();
 
+            Activated += delegate
+            {
+                IntPtr h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                if (h != IntPtr.Zero) _openedFg = h;
+            };
+
             Deactivated += delegate
             {
-                if (IsVisible)
+                // Short grace period prevents Windows async foreground races from instantly closing the popup
+                if (IsVisible && (DateTime.UtcNow - _openedUtc).TotalMilliseconds >= 180)
                 {
                     ClosePopup();
                 }
@@ -186,7 +194,11 @@ namespace TempTray
             }
 
             IntPtr curFg = TaskbarInterop.GetForegroundWindow();
-            if (_openedFg != IntPtr.Zero && curFg != _openedFg && !IsWindowOwnedByMe(curFg))
+            if (_openedFg != IntPtr.Zero &&
+                curFg != IntPtr.Zero &&
+                curFg != _openedFg &&
+                !IsWindowOwnedByMe(curFg) &&
+                (DateTime.UtcNow - _openedUtc).TotalMilliseconds >= 260)
             {
                 ClosePopup();
                 return;
@@ -307,7 +319,8 @@ namespace TempTray
                 TaskbarInterop.SetForegroundWindow(myHwnd);
             Activate();
 
-            _wasLeftDown = (TaskbarInterop.GetAsyncKeyState(TaskbarInterop.VK_LBUTTON) & 0x8000) != 0;
+            _openedUtc = DateTime.UtcNow;
+            _wasLeftDown = true;
             _wasRightDown = (TaskbarInterop.GetAsyncKeyState(TaskbarInterop.VK_RBUTTON) & 0x8000) != 0;
             _wasMidDown = (TaskbarInterop.GetAsyncKeyState(TaskbarInterop.VK_MBUTTON) & 0x8000) != 0;
             _openedFg = TaskbarInterop.GetForegroundWindow();
