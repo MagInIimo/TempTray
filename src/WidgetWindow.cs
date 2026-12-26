@@ -505,10 +505,14 @@ namespace TempTray
 
         public static void ResolvePillColors(AppConfig cfg, Palette pal, bool isCritical, out Brush bg, out Brush border)
         {
+            // CRITICAL: On WPF AllowsTransparency="True" layered windows, alpha == 0 pixels are click-through!
+            // Using alpha = 1 (#01000000) keeps the pill 100% visually invisible while catching every click reliably.
+            Brush hitTransparent = Theme.FreezeBrush(Color.FromArgb(1, 0, 0, 0));
+
             string style = cfg.GetEffectivePillStyle();
             if (style == "transparent")
             {
-                bg = Brushes.Transparent;
+                bg = hitTransparent;
                 border = isCritical ? Theme.FreezeBrush(pal.PillCriticalBorder) : Brushes.Transparent;
                 return;
             }
@@ -532,7 +536,7 @@ namespace TempTray
                 AppConfig.TryParseHexRgb(cfg.PillCustomColor, out rgb);
                 int op = Math.Max(0, Math.Min(100, cfg.PillCustomOpacity));
                 byte alpha = (byte)Math.Round(op * 255.0 / 100.0);
-                bg = alpha == 0 ? (Brush)Brushes.Transparent : Theme.FreezeBrush(Color.FromArgb(alpha, rgb.R, rgb.G, rgb.B));
+                bg = alpha == 0 ? hitTransparent : Theme.FreezeBrush(Color.FromArgb(alpha, rgb.R, rgb.G, rgb.B));
                 if (isCritical)
                     border = Theme.FreezeBrush(pal.PillCriticalBorder);
                 else if (cfg.PillShowBorder && alpha > 0)

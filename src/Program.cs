@@ -455,6 +455,8 @@ namespace TempTray
         private bool _autostartState;
         private bool _taskInstalled;
         private bool _widgetVisible;
+        private uint _myPid;
+        private SensorSnapshot _lastPopupSnap;
         private int _lastLeft = int.MinValue;
         private int _lastTop = int.MinValue;
         private int _lastW = int.MinValue;
@@ -483,6 +485,7 @@ namespace TempTray
 
             _widget = new WidgetWindow(_config);
             _popup = new PopupWindow(_config);
+            _myPid = (uint)Process.GetCurrentProcess().Id;
 
             WireEvents();
             RegisterExitEvent();
@@ -771,7 +774,10 @@ namespace TempTray
                     if (_shuttingDown) return;
                     _widget.UpdateSnapshot(snap);
                     if (_popup.IsVisible)
+                    {
+                        _lastPopupSnap = snap;
                         _popup.UpdateSnapshot(snap);
+                    }
                 }));
             }
             catch
@@ -790,7 +796,7 @@ namespace TempTray
                 _popup.ClosePopup();
                 return;
             }
-            if ((DateTime.UtcNow - _popup.LastClosedUtc).TotalMilliseconds < 240)
+            if ((DateTime.UtcNow - _popup.LastClosedUtc).TotalMilliseconds < 150)
             {
                 return;
             }
@@ -820,8 +826,11 @@ namespace TempTray
                 scale = TaskbarInterop.GetTaskbarDpiScale(tbHwnd);
             }
 
-            if (_latestSnap != null)
+            if (_latestSnap != null && !object.ReferenceEquals(_latestSnap, _lastPopupSnap))
+            {
+                _lastPopupSnap = _latestSnap;
                 _popup.UpdateSnapshot(_latestSnap);
+            }
 
             Rect widgetDip = new Rect(_lastLeft / scale, _lastTop / scale, _lastW / scale, _lastH / scale);
             Rect workArea = SystemParameters.WorkArea;
@@ -838,7 +847,8 @@ namespace TempTray
             TaskbarInterop.RECT tbRect;
             TaskbarInterop.RECT trayRect;
             bool ok = TaskbarInterop.TryGetTaskbarAnchors(out tbHwnd, out tbRect, out trayRect);
-            if (!ok || TaskbarInterop.IsTaskbarHiddenOrObscured(tbHwnd, tbRect, _config.HideInFullscreen))
+            bool obscured = !ok || TaskbarInterop.IsTaskbarHiddenOrObscured(tbHwnd, tbRect, _config.HideInFullscreen, !_widgetVisible, _myPid);
+            if (obscured)
             {
                 if (_widgetVisible)
                 {

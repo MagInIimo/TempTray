@@ -34,7 +34,12 @@ namespace TempTray
             uint dwEventThread,
             uint dwmsEventTime);
 
+        private const uint GA_ROOT = 2;
         private static readonly System.Text.StringBuilder _classBuf = new System.Text.StringBuilder(128);
+        private static IntPtr _lastFullscreenHwnd = IntPtr.Zero;
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
 
         public const uint SWP_NOSIZE = 0x0001;
         public const uint SWP_NOMOVE = 0x0002;
@@ -290,24 +295,32 @@ namespace TempTray
             return false;
         }
 
-        private static bool IsShellOrDesktopClass(string clsName)
+        private static bool IsDesktopOnlyClass(string clsName)
         {
             if (string.IsNullOrEmpty(clsName)) return false;
             return clsName == "Progman" ||
                    clsName == "WorkerW" ||
                    clsName == "Shell_TrayWnd" ||
                    clsName == "Shell_SecondaryTrayWnd" ||
-                   clsName == "Windows.UI.Core.CoreWindow" ||
-                   clsName == "XamlExplorerHostIslandWindow" ||
                    clsName == "MultitaskingViewFrame" ||
-                   clsName == "TaskListThumbnailWnd" ||
-                   clsName == "NotifyIconOverflowWindow" ||
-                   clsName == "TopLevelWindowForOverflowXamlIsland" ||
-                   clsName == "ForegroundStaging" ||
-                   clsName == "OperationStatusWindow";
+                   clsName == "TaskListThumbnailWnd";
         }
 
-        public static bool IsTaskbarHiddenOrObscured(IntPtr taskbarHwnd, RECT taskbarRect, bool checkFullscreen)
+        private static bool IsPointOnTaskbar(int x, int y, IntPtr taskbarHwnd, uint ignorePid)
+        {
+            POINT pt;
+            pt.X = x;
+            pt.Y = y;
+            IntPtr hit = WindowFromPoint(pt);
+            if (hit == IntPtr.Zero) return false;
+            uint pid;
+            GetWindowThreadProcessId(hit, out pid);
+            if (pid == ignorePid) return true; // TempTray's own window sits on top of the taskbar, not a fullscreen game
+            IntPtr root = GetAncestor(hit, GA_ROOT);
+            return root == taskbarHwnd;
+        }
+
+        public static bool IsTaskbarHiddenOrObscured(IntPtr taskbarHwnd, RECT taskbarRect, bool checkFullscreen, bool prevHidden, uint myPid)
         {
             if (taskbarHwnd == IntPtr.Zero || !IsWindowVisible(taskbarHwnd))
                 return true;
@@ -328,17 +341,47 @@ namespace TempTray
 
                 if (checkFullscreen)
                 {
-                    // Check the actual foreground window FIRST so a stale SHQueryUserNotificationState
-                    // (which lags 2-5s after Alt+Tab / minimizing a DX game) never keeps the widget hidden!
+                    // 1) Physical ground truth: if NONE of 3 sample points along the taskbar actually hit Shell_TrayWnd,
+                    //    something (fullscreen game, borderless app, exclusive overlay) is physically covering the taskbar!
+                    int midY = (taskbarRect.Top + taskbarRect.Bottom) / 2;
+                    int xLeft = taskbarRect.Left + Math.Min(80, Math.Max(12, taskbarRect.Width / 8));
+                    int xMid = (taskbarRect.Left + taskbarRect.Right) / 2;
+                    int xRight = taskbarRect.Right - Math.Min(28, Math.Max(10, taskbarRect.Width / 20));
+                    bool taskbarPhysicallyVisible =
+                        IsPointOnTaskbar(xLeft, midY, taskbarHwnd, myPid) ||
+                        IsPointOnTaskbar(xMid, midY, taskbarHwnd, myPid) ||
+                        IsPointOnTaskbar(xRight, midY, taskbarHwnd, myPid);
+
+                    if (!taskbarPhysicallyVisible)
+                        return true;
+
+                    // 2) Active foreground window check
                     IntPtr fg = GetForegroundWindow();
-                    if (fg == IntPtr.Zero || fg == taskbarHwnd)
+                    if (fg == IntPtr.Zero)
+                        return prevHidden; // never flicker during exclusive DX mode switches
+
+                    if (fg == taskbarHwnd)
+                    {
+                        _lastFullscreenHwnd = IntPtr.Zero;
                         return false;
-                    if (!IsWindowVisible(fg) || IsIconic(fg) || IsWindowCloaked(fg))
+                    }
+
+                    uint fgPid;
+                    GetWindowThreadProcessId(fg, out fgPid);
+                    if (fgPid == myPid)
                         return false;
 
                     _classBuf.Length = 0;
                     GetClassName(fg, _classBuf, _classBuf.Capacity);
-                    if (IsShellOrDesktopClass(_classBuf.ToString()))
+                    string clsName = _classBuf.ToString();
+
+                    if (IsDesktopOnlyClass(clsName))
+                    {
+                        _lastFullscreenHwnd = IntPtr.Zero;
+                        return false;
+                    }
+
+                    if (!IsWindowVisible(fg) || IsIconic(fg) || IsWindowCloaked(fg))
                         return false;
 
                     IntPtr fgMon = MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY);
@@ -348,27 +391,42 @@ namespace TempTray
                     RECT fgRect;
                     if (GetWindowRect(fg, out fgRect))
                     {
-                        // 1px tolerance handles DPI rounding on borderless fullscreen windows.
-                        // Normal maximized windows stop at rcWork.Bottom (well above rcMonitor.Bottom).
+                        // 2px tolerance handles DPI rounding on borderless fullscreen windows / F11 video players.
                         bool coversMonitor =
-                            fgRect.Left <= mi.rcMonitor.Left + 1 &&
-                            fgRect.Top <= mi.rcMonitor.Top + 1 &&
-                            fgRect.Right >= mi.rcMonitor.Right - 1 &&
-                            fgRect.Bottom >= mi.rcMonitor.Bottom - 1;
+                            fgRect.Left <= mi.rcMonitor.Left + 2 &&
+                            fgRect.Top <= mi.rcMonitor.Top + 2 &&
+                            fgRect.Right >= mi.rcMonitor.Right - 2 &&
+                            fgRect.Bottom >= mi.rcMonitor.Bottom - 2;
                         if (coversMonitor)
+                        {
+                            _lastFullscreenHwnd = fg;
                             return true;
+                        }
                     }
 
-                    // Handle exclusive fullscreen games running at a lower/stretched resolution (e.g. 4:3)
-                    // only when the focused window has no normal desktop window chrome (caption / resize frame).
+                    // 3) Exclusive fullscreen / stretched 4:3 games (even ones that keep WS_CAPTION!)
                     QUERY_USER_NOTIFICATION_STATE state;
                     if (SHQueryUserNotificationState(out state) == 0 &&
                         state == QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN)
                     {
+                        if (fg == _lastFullscreenHwnd)
+                            return true;
+
+                        // If it's a shell overlay (Game Bar / CoreWindow) during a fullscreen game, keep hidden!
+                        if (clsName == "Windows.UI.Core.CoreWindow" || clsName == "ForegroundStaging")
+                            return prevHidden;
+
                         int style = GetWindowLong(fg, GWL_STYLE);
                         bool hasDesktopChrome = ((style & WS_CAPTION) == WS_CAPTION) || ((style & WS_THICKFRAME) == WS_THICKFRAME);
                         if (!hasDesktopChrome)
+                        {
+                            _lastFullscreenHwnd = fg;
                             return true;
+                        }
+                    }
+                    else
+                    {
+                        _lastFullscreenHwnd = IntPtr.Zero;
                     }
                 }
             }

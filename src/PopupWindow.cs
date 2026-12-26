@@ -78,6 +78,11 @@ namespace TempTray
         private bool _autostartEnabled;
         private System.Windows.Threading.DispatcherTimer _dismissTimer;
         private IntPtr _openedFg;
+        private bool _suppressSizeReposition;
+        private TextBlock[] _coreNameLabels = new TextBlock[0];
+        private TextBlock[] _coreValLabels = new TextBlock[0];
+        private bool _coreGridIsAmd;
+
         private bool _wasLeftDown;
         private bool _wasRightDown;
         private bool _wasMidDown;
@@ -149,7 +154,7 @@ namespace TempTray
 
             SizeChanged += delegate
             {
-                if (IsVisible && _hasAnchor)
+                if (!_suppressSizeReposition && IsVisible && _hasAnchor)
                 {
                     RepositionToAnchor();
                 }
@@ -282,13 +287,21 @@ namespace TempTray
             _lastWorkAreaDip = workAreaDip;
             _hasAnchor = true;
 
-            RepositionToAnchor();
+            // Instant crisp show WITHOUT software Opacity-fade on DropShadowEffect (eliminates stutter & jumping!).
+            _suppressSizeReposition = true;
+            try
+            {
+                UpdateLayout();
+                RepositionToAnchor();
+                Opacity = 1;
+                Show();
+                RepositionToAnchor();
+            }
+            finally
+            {
+                _suppressSizeReposition = false;
+            }
 
-            Opacity = 0;
-            Show();
-            // Re-apply position after actual WPF layout pass so first open is never shifted down
-            UpdateLayout();
-            RepositionToAnchor();
             IntPtr myHwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
             if (myHwnd != IntPtr.Zero)
                 TaskbarInterop.SetForegroundWindow(myHwnd);
@@ -299,10 +312,6 @@ namespace TempTray
             _wasMidDown = (TaskbarInterop.GetAsyncKeyState(TaskbarInterop.VK_MBUTTON) & 0x8000) != 0;
             _openedFg = TaskbarInterop.GetForegroundWindow();
             _dismissTimer.Start();
-
-            DoubleAnimation fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140));
-            fade.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
-            BeginAnimation(OpacityProperty, fade);
         }
 
         private void RepositionToAnchor()
@@ -1281,52 +1290,63 @@ namespace TempTray
                 _cpuAdminBanner.Visibility = Visibility.Collapsed;
             }
 
-            // Core / CCD grid
+            // Core / CCD grid (reuse existing elements instead of clearing/recreating every poll!)
             if (_snapshot.CpuCoreTempsC != null && _snapshot.CpuCoreTempsC.Length > 0 && _snapshot.CpuTempAvailable)
             {
                 int count = _snapshot.CpuCoreTempsC.Length;
                 int cols = Math.Min(4, count);
-                _cpuCoresHeader.Text = _snapshot.IsAmdCpu ? Loc.T("ПО ЧИПЛЕТАМ (CCD)", "CHIPLETS (CCD)") : Loc.T("ПО ЯДРАМ", "CORES");
+                if (_cpuCoresGrid.Children.Count != count || _coreNameLabels.Length != count || _coreGridIsAmd != _snapshot.IsAmdCpu)
+                {
+                    _coreGridIsAmd = _snapshot.IsAmdCpu;
+                    _cpuCoresHeader.Text = _snapshot.IsAmdCpu ? Loc.T("ПО ЧИПЛЕТАМ (CCD)", "CHIPLETS (CCD)") : Loc.T("ПО ЯДРАМ", "CORES");
+                    _cpuCoresGrid.Columns = cols;
+                    _cpuCoresGrid.Children.Clear();
+                    _coreNameLabels = new TextBlock[count];
+                    _coreValLabels = new TextBlock[count];
+                    for (int i = 0; i < count; i++)
+                    {
+                        Border cell = new Border();
+                        cell.Margin = new Thickness(i % cols == 0 ? 0 : 2, 2, i % cols == cols - 1 ? 0 : 2, 2);
+                        cell.CornerRadius = new CornerRadius(4);
+                        cell.Background = Theme.FreezeBrush(_palette.BarTrack);
+                        cell.Padding = new Thickness(5, 3, 5, 3);
+                        Grid cg = new Grid();
+                        cg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                        cg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                        TextBlock cn = new TextBlock
+                        {
+                            Text = _snapshot.IsAmdCpu ? ("CCD" + (i + 1)) : ("C" + i),
+                            FontFamily = Theme.UiFont,
+                            FontSize = 9.5,
+                            Foreground = Theme.FreezeBrush(_palette.MutedText),
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                        TextBlock cv = new TextBlock
+                        {
+                            Text = "—",
+                            FontFamily = Theme.NumFont,
+                            FontSize = 10.5,
+                            FontWeight = FontWeights.SemiBold,
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                        Grid.SetColumn(cn, 0);
+                        Grid.SetColumn(cv, 1);
+                        cg.Children.Add(cn);
+                        cg.Children.Add(cv);
+                        cell.Child = cg;
+                        _cpuCoresGrid.Children.Add(cell);
+                        _coreNameLabels[i] = cn;
+                        _coreValLabels[i] = cv;
+                    }
+                }
                 _cpuCoresHeader.Visibility = Visibility.Visible;
-                _cpuCoresGrid.Columns = cols;
                 _cpuCoresGrid.Visibility = Visibility.Visible;
-                _cpuCoresGrid.Children.Clear();
                 for (int i = 0; i < count; i++)
                 {
                     int ct = _snapshot.CpuCoreTempsC[i];
                     bool ok = ct > 0;
-                    Color cc = Theme.GetTempAccentColor(ct, ok, _config, _isLight);
-                    Border cell = new Border();
-                    cell.Margin = new Thickness(i % cols == 0 ? 0 : 2, 2, i % cols == cols - 1 ? 0 : 2, 2);
-                    cell.CornerRadius = new CornerRadius(4);
-                    cell.Background = Theme.FreezeBrush(_palette.BarTrack);
-                    cell.Padding = new Thickness(5, 3, 5, 3);
-                    Grid cg = new Grid();
-                    cg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                    cg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                    TextBlock cn = new TextBlock
-                    {
-                        Text = _snapshot.IsAmdCpu ? ("CCD" + (i + 1)) : ("C" + i),
-                        FontFamily = Theme.UiFont,
-                        FontSize = 9.5,
-                        Foreground = Theme.FreezeBrush(_palette.MutedText),
-                        VerticalAlignment = VerticalAlignment.Center
-                    };
-                    TextBlock cv = new TextBlock
-                    {
-                        Text = ok ? (ct + "°") : "—",
-                        FontFamily = Theme.NumFont,
-                        FontSize = 10.5,
-                        FontWeight = FontWeights.SemiBold,
-                        Foreground = Theme.FreezeBrush(cc),
-                        VerticalAlignment = VerticalAlignment.Center
-                    };
-                    Grid.SetColumn(cn, 0);
-                    Grid.SetColumn(cv, 1);
-                    cg.Children.Add(cn);
-                    cg.Children.Add(cv);
-                    cell.Child = cg;
-                    _cpuCoresGrid.Children.Add(cell);
+                    _coreValLabels[i].Text = ok ? (ct + "°") : "—";
+                    _coreValLabels[i].Foreground = Theme.FreezeBrush(Theme.GetTempAccentColor(ct, ok, _config, _isLight));
                 }
             }
             else
