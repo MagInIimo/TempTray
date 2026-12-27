@@ -870,6 +870,8 @@ namespace TempTray
                 FontSize = 11.0,
                 VerticalAlignment = VerticalAlignment.Center
             };
+            // Match CodexTray's softer Ideal text formatting specifically on the Autostart label
+            TextOptions.SetTextFormattingMode(_autostartLabel, TextFormattingMode.Ideal);
             autoSp.Children.Add(_autostartDot);
             autoSp.Children.Add(_autostartLabel);
             _btnAutostart.Content = autoSp;
