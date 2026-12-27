@@ -1015,6 +1015,10 @@ namespace TempTray
             autoItem.Click += delegate { if (ToggleAutostartRequested != null) ToggleAutostartRequested(); };
             menu.Items.Add(autoItem);
 
+            MenuItem supportItem = MakeMenuItem(Loc.T("Поддержать проект", "Support project"), false, false, _palette);
+            supportItem.Click += delegate { PopupWindow.ShowSupportDialog(_isLight); };
+            menu.Items.Add(supportItem);
+
             if (!_snapshot.IsElevated)
             {
                 MenuItem elevItem = MakeMenuItem(Loc.T("Перезапустить с правами администратора", "Restart as Administrator"), false, false, _palette);
