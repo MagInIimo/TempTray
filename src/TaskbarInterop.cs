@@ -21,9 +21,12 @@ namespace TempTray
         public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
         public const uint EVENT_SYSTEM_MINIMIZESTART = 0x0016;
         public const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
+        public const uint EVENT_OBJECT_CLOAKED = 0x8017;
+        public const uint EVENT_OBJECT_UNCLOAKED = 0x8018;
         public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
         public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
         private const int DWMWA_CLOAKED = 14;
+        private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 
         public delegate void WinEventDelegate(
             IntPtr hWinEventHook,
@@ -36,10 +39,20 @@ namespace TempTray
 
         private const uint GA_ROOT = 2;
         private static readonly System.Text.StringBuilder _classBuf = new System.Text.StringBuilder(128);
+        private static readonly System.Text.StringBuilder _procPathBuf = new System.Text.StringBuilder(260);
         private static IntPtr _lastFullscreenHwnd = IntPtr.Zero;
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool QueryFullProcessImageName(IntPtr hProcess, int dwFlags, System.Text.StringBuilder lpExeName, ref int lpdwSize);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr hObject);
 
         public const uint SWP_NOSIZE = 0x0001;
         public const uint SWP_NOMOVE = 0x0002;
@@ -295,6 +308,39 @@ namespace TempTray
             return false;
         }
 
+        private static bool IsStartOrSearchShellHost(IntPtr hwnd, string clsName)
+        {
+            if (clsName != "Windows.UI.Core.CoreWindow" && clsName != "XamlExplorerHostIslandWindow")
+                return false;
+            IntPtr hProc = IntPtr.Zero;
+            try
+            {
+                uint pid;
+                GetWindowThreadProcessId(hwnd, out pid);
+                if (pid == 0) return false;
+                hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+                if (hProc == IntPtr.Zero) return false;
+                _procPathBuf.Length = 0;
+                int cap = _procPathBuf.Capacity;
+                if (QueryFullProcessImageName(hProc, 0, _procPathBuf, ref cap) && cap > 0)
+                {
+                    string exe = System.IO.Path.GetFileName(_procPathBuf.ToString());
+                    return string.Equals(exe, "StartMenuExperienceHost.exe", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(exe, "SearchHost.exe", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(exe, "SearchApp.exe", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(exe, "ShellExperienceHost.exe", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch
+            {
+            }
+            finally
+            {
+                if (hProc != IntPtr.Zero) CloseHandle(hProc);
+            }
+            return false;
+        }
+
         private static bool IsDesktopOnlyClass(string clsName)
         {
             if (string.IsNullOrEmpty(clsName)) return false;
@@ -404,6 +450,11 @@ namespace TempTray
                         }
                     }
 
+                    // Pressing Win / opening Start Menu or Search reveals the taskbar right over fullscreen games:
+                    // show TempTray immediately without clearing _lastFullscreenHwnd so closing Start hides it instantly!
+                    if (IsStartOrSearchShellHost(fg, clsName))
+                        return false;
+
                     // 3) Exclusive fullscreen / stretched 4:3 games (even ones that keep WS_CAPTION!)
                     QUERY_USER_NOTIFICATION_STATE state;
                     if (SHQueryUserNotificationState(out state) == 0 &&
@@ -412,7 +463,7 @@ namespace TempTray
                         if (fg == _lastFullscreenHwnd)
                             return true;
 
-                        // If it's a shell overlay (Game Bar / CoreWindow) during a fullscreen game, keep hidden!
+                        // If it's a non-Start overlay (Game Bar / CoreWindow) during a fullscreen game, keep hidden!
                         if (clsName == "Windows.UI.Core.CoreWindow" || clsName == "ForegroundStaging")
                             return prevHidden;
 

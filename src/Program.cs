@@ -444,6 +444,8 @@ namespace TempTray
         private TaskbarInterop.WinEventDelegate _winEventDelegate;
         private IntPtr _fgHook;
         private IntPtr _minHook;
+        private IntPtr _cloakHook;
+        private int _burstSyncStep;
         private EventWaitHandle _exitEvent;
         private RegisteredWaitHandle _exitWaitReg;
 
@@ -519,15 +521,34 @@ namespace TempTray
             _positionTimer.Tick += delegate { UpdatePositionAndZOrder(false); };
             _positionTimer.Start();
 
-            // Event-driven fullscreen/taskbar sync: reacts in <5ms to Alt+Tab, game launch, or minimize!
+            // Event-driven fullscreen/taskbar sync: reacts in <10ms to Win key, Start Menu, Alt+Tab, game launch, or minimize!
             _delayedSyncTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher);
-            _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(180);
-            _delayedSyncTimer.Tick += delegate
+            _delayedSyncTimer.Tick += OnBurstSyncTick;
+            InstallWinEventHooks();
+        }
+
+        private void StartBurstSync()
+        {
+            if (_delayedSyncTimer == null) return;
+            _delayedSyncTimer.Stop();
+            _burstSyncStep = 0;
+            _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(45);
+            _delayedSyncTimer.Start();
+        }
+
+        private void OnBurstSyncTick(object sender, EventArgs e)
+        {
+            if (_shuttingDown)
             {
                 _delayedSyncTimer.Stop();
-                UpdatePositionAndZOrder(false);
-            };
-            InstallWinEventHooks();
+                return;
+            }
+            UpdatePositionAndZOrder(false);
+            _burstSyncStep++;
+            if (_burstSyncStep == 1) _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(85);
+            else if (_burstSyncStep == 2) _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(120);
+            else if (_burstSyncStep == 3) _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(150);
+            else _delayedSyncTimer.Stop();
         }
 
         private void InstallWinEventHooks()
@@ -552,6 +573,15 @@ namespace TempTray
                     0,
                     0,
                     flags);
+                // Windows 11 Start Menu & Search toggle visibility via DWM cloak/uncloak events!
+                _cloakHook = TaskbarInterop.SetWinEventHook(
+                    TaskbarInterop.EVENT_OBJECT_CLOAKED,
+                    TaskbarInterop.EVENT_OBJECT_UNCLOAKED,
+                    IntPtr.Zero,
+                    _winEventDelegate,
+                    0,
+                    0,
+                    flags);
             }
             catch
             {
@@ -568,12 +598,15 @@ namespace TempTray
             uint dwmsEventTime)
         {
             if (_shuttingDown) return;
-            UpdatePositionAndZOrder(false);
-            if (_delayedSyncTimer != null)
+            // Filter cloak/uncloak to top-level windows only so child UI elements never cause extra work
+            if ((eventType == TaskbarInterop.EVENT_OBJECT_CLOAKED ||
+                 eventType == TaskbarInterop.EVENT_OBJECT_UNCLOAKED) &&
+                (idObject != 0 || idChild != 0))
             {
-                _delayedSyncTimer.Stop();
-                _delayedSyncTimer.Start();
+                return;
             }
+            UpdatePositionAndZOrder(false);
+            StartBurstSync();
         }
 
         private void WireEvents()
@@ -1043,6 +1076,7 @@ namespace TempTray
             try { if (_delayedSyncTimer != null) _delayedSyncTimer.Stop(); } catch { }
             try { if (_fgHook != IntPtr.Zero) { TaskbarInterop.UnhookWinEvent(_fgHook); _fgHook = IntPtr.Zero; } } catch { }
             try { if (_minHook != IntPtr.Zero) { TaskbarInterop.UnhookWinEvent(_minHook); _minHook = IntPtr.Zero; } } catch { }
+            try { if (_cloakHook != IntPtr.Zero) { TaskbarInterop.UnhookWinEvent(_cloakHook); _cloakHook = IntPtr.Zero; } } catch { }
             try { if (_positionTimer != null) _positionTimer.Stop(); } catch { }
             try { if (_updateTimer != null) _updateTimer.Dispose(); } catch { }
             try { if (_pollTimer != null) _pollTimer.Dispose(); } catch { }
