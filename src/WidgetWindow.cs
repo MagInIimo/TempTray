@@ -70,6 +70,9 @@ namespace TempTray
         private int _lastTipGpuPow;
         private int _lastTipGpuPowPct;
         private string _lastTipGpuStatus;
+        private ToolTip _styledToolTip;
+        private Border _tooltipBorder;
+        private TextBlock _tooltipText;
         private string _availableUpdateTag;
 
         public void SetAvailableUpdate(string latestTag)
@@ -158,6 +161,37 @@ namespace TempTray
 
             Content = _pill;
 
+            ToolTipService.SetInitialShowDelay(this, 450);
+            ToolTipService.SetBetweenShowDelay(this, 0);
+            ToolTipService.SetShowDuration(this, 12000);
+            ToolTipService.SetPlacement(this, System.Windows.Controls.Primitives.PlacementMode.Top);
+            ToolTipService.SetVerticalOffset(this, -6);
+
+            _tooltipText = new TextBlock
+            {
+                FontFamily = Theme.UiFont,
+                FontSize = 11.0,
+                Foreground = Theme.FreezeBrush(_palette.ValueText)
+            };
+            _tooltipBorder = new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Background = Theme.FreezeBrush(_palette.PopupBg),
+                BorderBrush = Theme.FreezeBrush(_palette.PopupBorder),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 7, 10, 7),
+                Child = _tooltipText
+            };
+            _styledToolTip = new ToolTip
+            {
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
+                HasDropShadow = false,
+                Content = _tooltipBorder
+            };
+            ToolTip = _styledToolTip;
+
             _menuDismissTimer = new System.Windows.Threading.DispatcherTimer(
                 System.Windows.Threading.DispatcherPriority.Input, Dispatcher);
             _menuDismissTimer.Interval = TimeSpan.FromMilliseconds(35);
@@ -229,8 +263,19 @@ namespace TempTray
             _isLight = isLight;
             _palette = Palette.Create(isLight);
             _lastChromeValid = false;
+            _lastTipValid = false;
+            if (_tooltipBorder != null)
+            {
+                _tooltipBorder.Background = Theme.FreezeBrush(_palette.PopupBg);
+                _tooltipBorder.BorderBrush = Theme.FreezeBrush(_palette.PopupBorder);
+            }
+            if (_tooltipText != null)
+            {
+                _tooltipText.Foreground = Theme.FreezeBrush(_palette.ValueText);
+            }
             UpdateVisualContent(true);
             UpdatePillChrome();
+            UpdateTooltip();
         }
 
         public void SetPopupOpen(bool open)
@@ -621,7 +666,11 @@ namespace TempTray
                 ? ""
                 : ("\n" + Loc.T("Доступно обновление: " + _availableUpdateTag, "Update available: " + _availableUpdateTag));
 
-            ToolTip = cpuStr + "\n" + gpuStr + "\n" + Loc.T("ЛКМ — подробнее  •  ПКМ — настройки", "LMB — details  •  RMB — settings") + updStr;
+            string tipText = "TempTray\n" + cpuStr + "\n" + gpuStr + updStr;
+            if (_tooltipText != null)
+                _tooltipText.Text = tipText;
+            if (_styledToolTip != null && !object.ReferenceEquals(ToolTip, _styledToolTip))
+                ToolTip = _styledToolTip;
         }
 
         public UIElement BuildVisualElementForPreview(SensorSnapshot snap, AppConfig cfg, bool isLight, bool hovered)
