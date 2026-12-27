@@ -56,7 +56,7 @@ Lightweight native **CPU** and **GPU** temperature monitor widget for the **Wind
 
 ## Installation (1 file)
 
-1. Download **`TempTray.exe`** from [Releases](https://github.com/MagInIimo/TempTray/releases/latest).
+1. Download **`TempTray.exe`** from [Releases](https://github.com/MagInIimo/TempTray/releases/latest) (see what's new in [`CHANGELOG.md`](CHANGELOG.md)).
 2. Run **`TempTray.exe`**, confirm **UAC**, and click **Install**.
    - Installs to `C:\Program Files\TempTray\`.
    - Adds a **Start Menu** shortcut and a **Windows Settings → Apps → Installed apps** entry.
@@ -86,7 +86,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 ## Support the project
 
-If you find **TempTray** useful, you can support development via any of the wallets below:
+If you find **TempTray** useful, you can support development on the [donation page (`DONATE.md`)](DONATE.md) or via the **♥ Sponsor** button at the top of this repository:
 
 <details>
 <summary><b>Show wallet addresses (BTC, ETH, GRAM/TON, SOL, TRC-20)</b></summary>
@@ -136,7 +136,7 @@ TTcnfCQeyjVe27YAEVwDWAVAtaYjSAssbw
 
 </details>
 
-*(Also accessible inside the app: LMB → **♥** button in the panel header, or RMB → **Support project**.)*
+*(Also accessible inside the app: LMB → **♥** button in the panel header, or RMB → **Support project**. Found a bug? [Open an issue](https://github.com/MagInIimo/TempTray/issues).)*
 
 ## Related projects
 

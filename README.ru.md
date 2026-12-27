@@ -56,7 +56,7 @@
 
 ## Установка (1 файл)
 
-1. Скачайте **`TempTray.exe`** из раздела [Releases](https://github.com/MagInIimo/TempTray/releases/latest).
+1. Скачайте **`TempTray.exe`** из раздела [Releases](https://github.com/MagInIimo/TempTray/releases/latest) (что нового — в [`CHANGELOG.md`](CHANGELOG.md)).
 2. Запустите **`TempTray.exe`**, подтвердите **UAC** и нажмите **«Установить»**.
    - Программа установится в `C:\Program Files\TempTray\`.
    - Добавит ярлык в меню **«Пуск»** и запись в **«Установленные приложения»**.
@@ -79,7 +79,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 ## Поддержать проект
 
-Если **TempTray** оказался полезным — поддержать разработку можно на любой из кошельков:
+Если **TempTray** оказался полезным — поддержать разработку можно на [странице с кошельками (`DONATE.md`)](DONATE.md) или через кнопку **♥ Sponsor** в шапке репозитория:
 
 <details>
 <summary><b>Показать адреса кошельков (BTC, ETH, GRAM/TON, SOL, TRC-20)</b></summary>
@@ -129,7 +129,7 @@ TTcnfCQeyjVe27YAEVwDWAVAtaYjSAssbw
 
 </details>
 
-*(Также доступно внутри самого виджета: ЛКМ → кнопка **♥** в заголовке карточки или ПКМ → **Поддержать проект**.)*
+*(Также доступно внутри самого виджета: ЛКМ → кнопка **♥** в заголовке карточки или ПКМ → **Поддержать проект**. Нашлась ошибка? [Напишите о ней в Issues](https://github.com/MagInIimo/TempTray/issues).)*
 
 ## Другие мои виджеты
 

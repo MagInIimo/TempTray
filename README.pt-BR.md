@@ -56,7 +56,7 @@ Widget leve e nativo de temperatura de **CPU** e **GPU** para a barra de tarefas
 
 ## Instalação (1 arquivo)
 
-1. Baixe o **`TempTray.exe`** em [Releases](https://github.com/MagInIimo/TempTray/releases/latest).
+1. Baixe o **`TempTray.exe`** em [Releases](https://github.com/MagInIimo/TempTray/releases/latest) (novidades em [`CHANGELOG.md`](CHANGELOG.md)).
 2. Execute o **`TempTray.exe`**, confirme o **UAC** e clique em **Install**.
    - Instala em `C:\Program Files\TempTray\`.
    - Cria atalho no **Menu Iniciar** e entrada em **Configurações → Aplicativos**.
@@ -79,7 +79,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 ## Apoiar o projeto
 
-Se o **TempTray** foi útil para você, apoie o desenvolvimento em qualquer uma das carteiras abaixo:
+Se o **TempTray** foi útil para você, apoie o desenvolvimento na [página de doações (`DONATE.md`)](DONATE.md) ou pelo botão **♥ Sponsor** no topo do repositório:
 
 <details>
 <summary><b>Mostrar endereços das carteiras (BTC, ETH, GRAM/TON, SOL, TRC-20)</b></summary>
@@ -129,7 +129,7 @@ TTcnfCQeyjVe27YAEVwDWAVAtaYjSAssbw
 
 </details>
 
-*(Também disponível dentro do app: clique esquerdo → botão **♥** ou clique direito → **Support project**.)*
+*(Também disponível dentro do app: clique esquerdo → botão **♥** ou clique direito → **Support project**. Encontrou um bug? [Abra uma Issue](https://github.com/MagInIimo/TempTray/issues).)*
 
 ## Projetos relacionados
 
