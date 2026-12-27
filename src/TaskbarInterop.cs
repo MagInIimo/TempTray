@@ -12,6 +12,7 @@ namespace TempTray
 
         public const int GWL_STYLE = -16;
         public const int GWL_EXSTYLE = -20;
+        public const int GWLP_HWNDPARENT = -8;
         public const int WS_CAPTION = 0x00C00000;
         public const int WS_THICKFRAME = 0x00040000;
         public const int WS_EX_TOOLWINDOW = 0x00000080;
@@ -23,6 +24,7 @@ namespace TempTray
         public const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
         public const uint EVENT_OBJECT_CLOAKED = 0x8017;
         public const uint EVENT_OBJECT_UNCLOAKED = 0x8018;
+        public const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
         public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
         public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
         private const int DWMWA_TRANSITIONS_FORCEDISABLED = 3;
@@ -218,6 +220,43 @@ namespace TempTray
         [DllImport("user32.dll", SetLastError = true)]
         public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+        private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+        private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
+        private static extern IntPtr GetWindowLongPtr32(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
+        private static extern IntPtr SetWindowLongPtr32(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+        public static IntPtr GetWindowOwner(IntPtr hWnd)
+        {
+            if (hWnd == IntPtr.Zero) return IntPtr.Zero;
+            return IntPtr.Size == 8
+                ? GetWindowLongPtr64(hWnd, GWLP_HWNDPARENT)
+                : GetWindowLongPtr32(hWnd, GWLP_HWNDPARENT);
+        }
+
+        public static bool SetWindowOwner(IntPtr hWnd, IntPtr owner)
+        {
+            if (hWnd == IntPtr.Zero) return false;
+            try
+            {
+                if (IntPtr.Size == 8)
+                    SetWindowLongPtr64(hWnd, GWLP_HWNDPARENT, owner);
+                else
+                    SetWindowLongPtr32(hWnd, GWLP_HWNDPARENT, owner);
+                return GetWindowOwner(hWnd) == owner;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
@@ -261,8 +300,40 @@ namespace TempTray
             catch
             {
             }
-            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+
+        public static bool IsTaskbarAutoHiddenOrOffscreen(IntPtr taskbarHwnd, RECT taskbarRect)
+        {
+            if (taskbarHwnd == IntPtr.Zero || !IsWindowVisible(taskbarHwnd))
+                return true;
+            IntPtr hMon = MonitorFromWindow(taskbarHwnd, MONITOR_DEFAULTTOPRIMARY);
+            MONITORINFO mi = new MONITORINFO();
+            mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+            if (GetMonitorInfo(hMon, ref mi))
+            {
+                if (taskbarRect.Top >= mi.rcMonitor.Bottom - 2 ||
+                    taskbarRect.Bottom <= mi.rcMonitor.Top + 2 ||
+                    taskbarRect.Left >= mi.rcMonitor.Right - 2 ||
+                    taskbarRect.Right <= mi.rcMonitor.Left + 2)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static void EnsurePositionedAboveTaskbar(IntPtr myHwnd, IntPtr taskbarHwnd, int x, int y, int cx, int cy, bool moveAndSize)
+        {
+            uint flags = SWP_NOACTIVATE | (moveAndSize ? 0u : (SWP_NOMOVE | SWP_NOSIZE));
+            IntPtr prev = GetWindow(taskbarHwnd, GW_HWNDPREV);
+            if (prev == myHwnd)
+            {
+                SetWindowPos(myHwnd, IntPtr.Zero, x, y, cx, cy, flags | SWP_NOZORDER);
+                return;
+            }
+            SetWindowPos(myHwnd, prev == IntPtr.Zero ? HWND_TOPMOST : prev, x, y, cx, cy, flags);
         }
 
         public static void PublishDockAnchor(IntPtr myHwnd, int leftPx, int trayLeftPx)
@@ -295,8 +366,12 @@ namespace TempTray
                         GetWindowText(h, sb, sb.Capacity);
                         if (sb.ToString() == "CodexTray")
                         {
-                            _cachedCodexTrayHwnd = h;
-                            return false;
+                            RECT r;
+                            if (GetWindowRect(h, out r) && r.Width > 20 && r.Height > 16 && r.Height <= 60)
+                            {
+                                _cachedCodexTrayHwnd = h;
+                                return false;
+                            }
                         }
                         return true;
                     }, IntPtr.Zero);
