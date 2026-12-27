@@ -6,6 +6,10 @@
 
 Лёгкий нативный виджет температуры **CPU** и **GPU** для панели задач **Windows 10 / 11** в стиле Fluent Design.
 
+<p align="center">
+  <img src="docs/demo.gif" alt="TempTray демо" width="480" />
+</p>
+
 ![TempTray в панели задач (две строки)](docs/widget_stacked.png)
 
 ![TempTray в панели задач (в одну строку)](docs/widget_horizontal.png)
@@ -120,6 +124,10 @@ TTcnfCQeyjVe27YAEVwDWAVAtaYjSAssbw
 </details>
 
 *(Также доступно внутри самого виджета: ЛКМ → кнопка **♥** в заголовке карточки.)*
+
+## Другие мои виджеты
+
+- **[CodexTray](https://github.com/MagInIimo/CodexTray)** — лёгкий нативный виджет мониторинга лимитов и скрытого автопродолжения для OpenAI Codex Desktop (аккуратно встаёт рядом с TempTray!).
 
 ## Лицензия и благодарности
 

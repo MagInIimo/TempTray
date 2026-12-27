@@ -121,6 +121,10 @@ TTcnfCQeyjVe27YAEVwDWAVAtaYjSAssbw
 
 *(También disponible dentro de la app: clic izquierdo → botón **♥** en el encabezado.)*
 
+## Proyectos relacionados
+
+- **[CodexTray](https://github.com/MagInIimo/CodexTray)** — monitor de límites y continuación automática para OpenAI Codex Desktop en la barra de tareas de Windows 10/11.
+
 ## Licencia y créditos
 
 - Código de **TempTray**: [Licencia MIT](LICENSE).

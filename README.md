@@ -6,6 +6,10 @@
 
 Lightweight native **CPU** and **GPU** temperature monitor widget for the **Windows 10 / 11** taskbar, styled to match Fluent Design.
 
+<p align="center">
+  <img src="docs/demo.gif" alt="TempTray demo" width="480" />
+</p>
+
 ![TempTray pill (two rows)](docs/widget_stacked.png)
 
 ![TempTray pill (single row)](docs/widget_horizontal.png)
@@ -127,6 +131,10 @@ TTcnfCQeyjVe27YAEVwDWAVAtaYjSAssbw
 </details>
 
 *(Also accessible inside the app: LMB → **♥** button in the panel header.)*
+
+## Related projects
+
+- **[CodexTray](https://github.com/MagInIimo/CodexTray)** — lightweight native taskbar rate-limit monitor & multi-chat auto-continue widget for OpenAI Codex Desktop (docks cleanly next to TempTray!).
 
 ## License & credits
 
