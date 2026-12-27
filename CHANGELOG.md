@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.7
+- Live real-time pill background preview in **Widget background** dialog (switching presets, swatches, `#HEX`, opacity, or border updates the actual taskbar widget immediately; Cancel / `×` / `Esc` reverts).
+- Added the 5 preset tabs (`Clear | Glass | Dark | Light | Custom`) inside the background dialog.
+- Replaced footer left button with **`Фон` / `Style`** (matching CodexTray, crisp monochrome vector palette icon), moving the compact `↻` min/max reset button into the header.
+
 ## 1.0.6
 - Applied softer `TextFormattingMode.Ideal` rendering to the **Autostart** button label (matching CodexTray), while keeping crisp `TextFormattingMode.Display` across the rest of the popup.
 
@@ -33,6 +38,11 @@
 ---
 
 # Список изменений (по-русски)
+
+## 1.0.7
+- Живое изменение фона виджета в реальном времени прямо в окне **«Фон виджета»** (переключение пресетов, цветов, `#HEX`, прозрачности и рамки сразу обновляет плашку на панели задач; при нажатии «Отмена», `×` или `Esc` всё откатывается обратно).
+- Добавлены 5 пресетов (`Прозр. | Стекло | Тёмн. | Светл. | Свой`) прямо в окне выбора фона.
+- В нижний ряд добавлена кнопка **«Фон» / `Style`** как в CodexTray (с векторной монохромной иконкой палитры), а компактная кнопка сброса мин/макс `↻` перенесена в заголовок.
 
 ## 1.0.6
 - На тексте кнопки **«Автозапуск»** включён мягкий рендеринг `TextFormattingMode.Ideal` (как в CodexTray), во всём остальном интерфейсе сохранён чёткий `TextFormattingMode.Display`.

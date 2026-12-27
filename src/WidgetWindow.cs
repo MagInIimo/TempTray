@@ -1086,10 +1086,21 @@ namespace TempTray
 
         public static bool ShowCustomPillColorDialog(AppConfig cfg, bool isLight)
         {
+            return ShowCustomPillColorDialog(cfg, isLight, null);
+        }
+
+        public static bool ShowCustomPillColorDialog(AppConfig cfg, bool isLight, Action onLivePreview)
+        {
+            string origStyle = cfg.GetEffectivePillStyle();
+            bool origSubtle = cfg.UseSubtleBackground;
+            string origColor = cfg.PillCustomColor;
+            int origOpacity = cfg.PillCustomOpacity;
+            bool origBorder = cfg.PillShowBorder;
+
             bool saved = false;
             Window dlg = new Window();
             dlg.Title = Loc.T("Фон виджета", "Widget background");
-            dlg.Width = 356;
+            dlg.Width = 376;
             dlg.SizeToContent = SizeToContent.Height;
             dlg.WindowStyle = WindowStyle.None;
             dlg.AllowsTransparency = true;
@@ -1097,8 +1108,10 @@ namespace TempTray
             dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             dlg.ResizeMode = ResizeMode.NoResize;
             dlg.Topmost = true;
+            dlg.UseLayoutRounding = true;
+            dlg.SnapsToDevicePixels = true;
 
-            dlg.Content = BuildCustomPillColorContent(cfg, isLight, dlg, delegate
+            dlg.Content = BuildCustomPillColorContent(cfg, isLight, dlg, onLivePreview, delegate
             {
                 saved = true;
                 dlg.Close();
@@ -1109,12 +1122,28 @@ namespace TempTray
 
             dlg.KeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) dlg.Close(); };
             dlg.ShowDialog();
+
+            if (!saved)
+            {
+                cfg.PillStyle = origStyle;
+                cfg.UseSubtleBackground = origSubtle;
+                cfg.PillCustomColor = origColor;
+                cfg.PillCustomOpacity = origOpacity;
+                cfg.PillShowBorder = origBorder;
+                if (onLivePreview != null) onLivePreview();
+            }
             return saved;
         }
 
         public static UIElement BuildCustomPillColorContent(AppConfig cfg, bool isLight, Window dragTarget, Action onSaved, Action onCancel)
         {
+            return BuildCustomPillColorContent(cfg, isLight, dragTarget, null, onSaved, onCancel);
+        }
+
+        public static UIElement BuildCustomPillColorContent(AppConfig cfg, bool isLight, Window dragTarget, Action onLivePreview, Action onSaved, Action onCancel)
+        {
             Palette pal = Palette.Create(isLight);
+            string selectedStyle = cfg.GetEffectivePillStyle();
             string selectedHex = string.IsNullOrWhiteSpace(cfg.PillCustomColor) ? "#1C1F26" : cfg.PillCustomColor.Trim();
             int selectedOpacity = Math.Max(0, Math.Min(100, cfg.PillCustomOpacity));
             bool showBorder = cfg.PillShowBorder;
@@ -1202,6 +1231,23 @@ namespace TempTray
             strip.Child = previewPill;
             sp.Children.Add(strip);
 
+            // 5 live preset tabs matching CodexTray (Clear | Glass | Dark | Light | Custom)
+            string[] presetIds = new string[] { "transparent", "subtle", "dark", "light", "custom" };
+            string[] presetLabels = new string[] { Loc.T("Прозр.", "Clear"), Loc.T("Стекло", "Glass"), Loc.T("Тёмн.", "Dark"), Loc.T("Светл.", "Light"), Loc.T("Свой", "Custom") };
+            Border presetWrap = new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Background = Theme.FreezeBrush(isLight ? Color.FromArgb(0x0D, 0x00, 0x00, 0x00) : Color.FromRgb(0x13, 0x15, 0x1B)),
+                BorderBrush = Theme.FreezeBrush(fieldBorder),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(3),
+                Margin = new Thickness(0, 0, 0, 12)
+            };
+            System.Windows.Controls.Primitives.UniformGrid presetGrid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 5, Rows = 1 };
+            Button[] presetBtns = new Button[presetIds.Length];
+            presetWrap.Child = presetGrid;
+            sp.Children.Add(presetWrap);
+
             // Palette label + custom HEX pill input
             Grid palHead = new Grid { Margin = new Thickness(0, 0, 0, 7) };
             palHead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1252,27 +1298,87 @@ namespace TempTray
             bool updatingHexBox = false;
             Action refreshPreview = delegate
             {
+                // Apply live immediately so the real taskbar pill updates in real time as controls change
+                cfg.PillStyle = selectedStyle;
+                cfg.UseSubtleBackground = (selectedStyle != "transparent" && (selectedStyle != "custom" || selectedOpacity > 0));
+                cfg.PillCustomColor = selectedHex;
+                cfg.PillCustomOpacity = selectedOpacity;
+                cfg.PillShowBorder = showBorder;
+
+                Brush pvBg, pvBd;
+                ResolvePillColors(cfg, pal, false, out pvBg, out pvBd);
+                previewPill.Background = selectedStyle == "transparent" ? (Brush)Brushes.Transparent : pvBg;
+                previewPill.BorderBrush = pvBd;
+
                 Color c;
                 AppConfig.TryParseHexRgb(selectedHex, out c);
-                byte a = (byte)Math.Round(selectedOpacity * 255.0 / 100.0);
-                previewPill.Background = a == 0 ? (Brush)Brushes.Transparent : Theme.FreezeBrush(Color.FromArgb(a, c.R, c.G, c.B));
-                previewPill.BorderBrush = (showBorder && a > 0)
-                    ? Theme.FreezeBrush(Color.FromArgb(0x34, 0xFF, 0xFF, 0xFF))
-                    : Brushes.Transparent;
-                bool bright = (c.R * 0.299 + c.G * 0.587 + c.B * 0.114) > 165 && a > 120;
-                Brush txtBr = Theme.FreezeBrush(bright ? Color.FromRgb(0x11, 0x18, 0x27) : Color.FromRgb(0xF3, 0xF4, 0xF6));
+                bool isLightPill = selectedStyle == "light" ||
+                    (selectedStyle == "custom" && (c.R * 0.299 + c.G * 0.587 + c.B * 0.114) > 165 && selectedOpacity > 120);
+                Brush txtBr = Theme.FreezeBrush(isLightPill ? Color.FromRgb(0x11, 0x18, 0x27) : Color.FromRgb(0xF3, 0xF4, 0xF6));
                 pvCpuTxt.Foreground = txtBr;
                 pvGpuTxt.Foreground = txtBr;
                 hexDot.Background = Theme.FreezeBrush(c);
 
+                for (int pIdx = 0; pIdx < presetBtns.Length; pIdx++)
+                {
+                    if (presetBtns[pIdx] == null) continue;
+                    bool act = presetIds[pIdx] == selectedStyle;
+                    presetBtns[pIdx].Background = Theme.FreezeBrush(act
+                        ? (isLight ? Color.FromRgb(0xFF, 0xFF, 0xFF) : Color.FromRgb(0x28, 0x2C, 0x36))
+                        : Color.FromArgb(0x01, 0x00, 0x00, 0x00));
+                    presetBtns[pIdx].BorderBrush = Theme.FreezeBrush(act ? fieldBorder : Colors.Transparent);
+                    presetBtns[pIdx].Foreground = Theme.FreezeBrush(act ? pal.ValueText : pal.MutedText);
+                    presetBtns[pIdx].FontWeight = act ? FontWeights.SemiBold : FontWeights.Normal;
+                }
+
                 for (int k = 0; k < swRings.Length; k++)
                 {
-                    bool active = string.Equals(hexes[k], selectedHex, StringComparison.OrdinalIgnoreCase);
+                    bool active = selectedStyle == "custom" && string.Equals(hexes[k], selectedHex, StringComparison.OrdinalIgnoreCase);
                     swRings[k].BorderBrush = active
                         ? Theme.FreezeBrush(Color.FromRgb(0x38, 0xBD, 0xF8))
                         : Brushes.Transparent;
                 }
+
+                if (onLivePreview != null) onLivePreview();
             };
+
+            for (int pIdx = 0; pIdx < presetIds.Length; pIdx++)
+            {
+                string pid = presetIds[pIdx];
+                Button pb = new Button
+                {
+                    Content = presetLabels[pIdx],
+                    FontFamily = Theme.UiFont,
+                    FontSize = 10.5,
+                    Height = 26,
+                    BorderThickness = new Thickness(1),
+                    Background = Brushes.Transparent,
+                    BorderBrush = Brushes.Transparent,
+                    Foreground = Theme.FreezeBrush(pal.MutedText),
+                    Cursor = Cursors.Hand
+                };
+                ControlTemplate pTpl = new ControlTemplate(typeof(Button));
+                FrameworkElementFactory pBd = new FrameworkElementFactory(typeof(Border));
+                pBd.Name = "pbd";
+                pBd.SetValue(Border.CornerRadiusProperty, new CornerRadius(5.5));
+                pBd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+                pBd.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+                pBd.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+                FrameworkElementFactory pCp = new FrameworkElementFactory(typeof(ContentPresenter));
+                pCp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+                pCp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+                pBd.AppendChild(pCp);
+                pTpl.VisualTree = pBd;
+                pb.Template = pTpl;
+                pb.Click += delegate
+                {
+                    selectedStyle = pid;
+                    if (pid == "custom" && selectedOpacity < 10) selectedOpacity = 70;
+                    refreshPreview();
+                };
+                presetBtns[pIdx] = pb;
+                presetGrid.Children.Add(pb);
+            }
 
             for (int i = 0; i < hexes.Length; i++)
             {
@@ -1308,6 +1414,8 @@ namespace TempTray
                 swBtn.Click += delegate
                 {
                     selectedHex = hx;
+                    selectedStyle = "custom";
+                    if (selectedOpacity < 10) selectedOpacity = 70;
                     updatingHexBox = true;
                     hexBox.Text = hx;
                     updatingHexBox = false;
@@ -1326,6 +1434,7 @@ namespace TempTray
                 if (AppConfig.TryParseHexRgb(hexBox.Text, out parsed))
                 {
                     selectedHex = string.Format("#{0:X2}{1:X2}{2:X2}", parsed.R, parsed.G, parsed.B);
+                    selectedStyle = "custom";
                     refreshPreview();
                 }
             };
@@ -1358,6 +1467,7 @@ namespace TempTray
             slider.ValueChanged += delegate
             {
                 selectedOpacity = (int)Math.Round(slider.Value);
+                selectedStyle = "custom";
                 opVal.Text = selectedOpacity + "%";
                 refreshPreview();
             };
@@ -1446,12 +1556,13 @@ namespace TempTray
             saveBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
             saveBtn.Click += delegate
             {
-                cfg.PillStyle = "custom";
-                cfg.UseSubtleBackground = (selectedOpacity > 0);
+                cfg.PillStyle = selectedStyle;
+                cfg.UseSubtleBackground = (selectedStyle != "transparent" && (selectedStyle != "custom" || selectedOpacity > 0));
                 cfg.PillCustomColor = selectedHex;
                 cfg.PillCustomOpacity = selectedOpacity;
                 cfg.PillShowBorder = showBorder;
                 cfg.Save();
+                if (onLivePreview != null) onLivePreview();
                 if (onSaved != null) onSaved();
             };
             Grid.SetColumn(saveBtn, 2);

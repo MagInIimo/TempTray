@@ -64,7 +64,7 @@ namespace TempTray
         private Button _btnIv1;
         private Button _btnIv2;
         private Button _btnIv5;
-        private Button _btnReset;
+        private Button _btnStyle;
         private Button _btnAutostart;
         private Button _btnExit;
         private Ellipse _autostartDot;
@@ -92,6 +92,7 @@ namespace TempTray
         public event Action<WidgetLayoutMode> LayoutChanged;
         public event Action<int> IntervalChanged;
         public event Action ResetMinMaxRequested;
+        public event Action StyleDialogRequested;
         public event Action ToggleAutostartRequested;
         public event Action ElevateRequested;
         public event Action InstallPawnIoRequested;
@@ -413,6 +414,7 @@ namespace TempTray
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             TextBlock title = new TextBlock();
             title.Text = Loc.T("Температура ПК", "PC Temperatures");
@@ -435,8 +437,8 @@ namespace TempTray
             _updateBtn.Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x22, 0x02, 0x84, 0xC7) : Color.FromArgb(0x28, 0x38, 0xBD, 0xF8));
             _updateBtn.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x55, 0x02, 0x84, 0xC7) : Color.FromArgb(0x58, 0x38, 0xBD, 0xF8));
             _updateBtn.BorderThickness = new Thickness(1);
-            _updateBtn.Padding = new Thickness(7, 2, 7, 2);
-            _updateBtn.Margin = new Thickness(6, 0, 5, 0);
+            _updateBtn.Padding = new Thickness(6, 2, 6, 2);
+            _updateBtn.Margin = new Thickness(4, 0, 4, 0);
             _updateBtn.VerticalAlignment = VerticalAlignment.Center;
             _updateBtn.Cursor = Cursors.Hand;
             _updateBtn.Visibility = Visibility.Collapsed;
@@ -465,11 +467,21 @@ namespace TempTray
             Grid.SetColumn(_updateBtn, 1);
             header.Children.Add(_updateBtn);
 
+            Button resetBtn = MakeSmallButton("↻");
+            resetBtn.ToolTip = Loc.T("Сброс мин/макс", "Reset min/max");
+            resetBtn.Padding = new Thickness(6, 2, 6, 2);
+            resetBtn.Margin = new Thickness(0, 0, 4, 0);
+            resetBtn.FontSize = 11.0;
+            resetBtn.VerticalAlignment = VerticalAlignment.Center;
+            resetBtn.Click += delegate { if (ResetMinMaxRequested != null) ResetMinMaxRequested(); };
+            Grid.SetColumn(resetBtn, 2);
+            header.Children.Add(resetBtn);
+
             Button supportBtn = MakeSmallButton("♥");
             supportBtn.ToolTip = Loc.T("Поддержать проект", "Support project");
             supportBtn.Foreground = Theme.FreezeBrush(Color.FromRgb(0xF4, 0x72, 0xB6));
-            supportBtn.Padding = new Thickness(7, 2, 7, 2);
-            supportBtn.Margin = new Thickness(0, 0, 5, 0);
+            supportBtn.Padding = new Thickness(6, 2, 6, 2);
+            supportBtn.Margin = new Thickness(0, 0, 4, 0);
             supportBtn.FontSize = 11.5;
             supportBtn.VerticalAlignment = VerticalAlignment.Center;
             supportBtn.Click += delegate
@@ -477,13 +489,13 @@ namespace TempTray
                 ClosePopup();
                 ShowSupportDialog(_isLight);
             };
-            Grid.SetColumn(supportBtn, 2);
+            Grid.SetColumn(supportBtn, 3);
             header.Children.Add(supportBtn);
 
             _statusPill = new Border();
             _statusPill.CornerRadius = new CornerRadius(9);
             _statusPill.Background = Theme.FreezeBrush(_palette.ButtonBg);
-            _statusPill.Padding = new Thickness(8, 3, 8, 3);
+            _statusPill.Padding = new Thickness(7, 3, 7, 3);
             _statusPill.VerticalAlignment = VerticalAlignment.Center;
             StackPanel statusSp = new StackPanel { Orientation = Orientation.Horizontal };
             _statusDot = new Ellipse { Width = 6, Height = 6, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -497,7 +509,7 @@ namespace TempTray
             statusSp.Children.Add(_statusDot);
             statusSp.Children.Add(_statusBadgeText);
             _statusPill.Child = statusSp;
-            Grid.SetColumn(_statusPill, 3);
+            Grid.SetColumn(_statusPill, 4);
             header.Children.Add(_statusPill);
             main.Children.Add(header);
             ApplyUpdateBannerState();
@@ -838,20 +850,35 @@ namespace TempTray
 
             sp.Children.Add(r1);
 
-            // Row 2: full-width edge-to-edge action buttons aligned with the cards above
+            // Row 2: exact CodexTray 3-button row (Style | Autostart | Exit)
             Grid r2 = new Grid();
             r2.Margin = new Thickness(0, 7, 0, 0);
-            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.42, GridUnitType.Star) });
-            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(7) });
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.12, GridUnitType.Star) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(7) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.22, GridUnitType.Star) });
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(7) });
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.76, GridUnitType.Star) });
 
-            _btnReset = MakeActionButton(Loc.T("↻  Сброс мин/макс", "↻  Reset min/max"), false);
-            _btnReset.HorizontalAlignment = HorizontalAlignment.Stretch;
-            _btnReset.Click += delegate { if (ResetMinMaxRequested != null) ResetMinMaxRequested(); };
-            Grid.SetColumn(_btnReset, 0);
-            r2.Children.Add(_btnReset);
+            _btnStyle = MakeActionButton("", false);
+            _btnStyle.HorizontalAlignment = HorizontalAlignment.Stretch;
+            _btnStyle.ToolTip = Loc.T("Настроить фон, цвет, прозрачность и тонкую рамку плашки", "Customize pill background, color, opacity and border");
+            Color styleFg = _isLight ? Color.FromRgb(0x37, 0x41, 0x51) : Color.FromRgb(0xD8, 0xDC, 0xE4);
+            StackPanel styleSp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            styleSp.Children.Add(MakePaletteIcon(styleFg));
+            styleSp.Children.Add(new TextBlock
+            {
+                Text = Loc.T("Фон", "Style"),
+                FontFamily = Theme.UiFont,
+                FontSize = 11.0,
+                FontWeight = FontWeights.Medium,
+                Foreground = Theme.FreezeBrush(styleFg),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(6, 0, 0, 0)
+            });
+            _btnStyle.Content = styleSp;
+            _btnStyle.Click += delegate { if (StyleDialogRequested != null) StyleDialogRequested(); };
+            Grid.SetColumn(_btnStyle, 0);
+            r2.Children.Add(_btnStyle);
 
             _btnAutostart = MakeActionButton("", false);
             _btnAutostart.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -887,6 +914,30 @@ namespace TempTray
 
             sp.Children.Add(r2);
             return sp;
+        }
+
+        private static UIElement MakePaletteIcon(Color fg)
+        {
+            Brush br = Theme.FreezeBrush(fg);
+            Canvas c = new Canvas { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
+            System.Windows.Shapes.Path outline = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse("M 7,1.2 C 3.6,1.2 1.2,3.8 1.2,7 C 1.2,10.2 3.8,12.8 7,12.8 C 8.0,12.8 8.7,12.2 8.7,11.3 C 8.7,10.9 8.5,10.6 8.3,10.3 C 8.1,10.0 7.9,9.7 7.9,9.4 C 7.9,8.7 8.4,8.2 9.1,8.2 L 10.6,8.2 C 12.0,8.2 12.8,7.2 12.8,5.9 C 12.8,3.2 10.3,1.2 7,1.2 Z"),
+                Stroke = br,
+                StrokeThickness = 1.25,
+                StrokeLineJoin = PenLineJoin.Round,
+                Fill = Brushes.Transparent
+            };
+            c.Children.Add(outline);
+            double[,] dots = new double[,] { { 3.5, 6.2 }, { 4.9, 3.6 }, { 7.6, 3.2 }, { 9.8, 4.9 } };
+            for (int i = 0; i < 4; i++)
+            {
+                Ellipse dot = new Ellipse { Width = 1.65, Height = 1.65, Fill = br };
+                Canvas.SetLeft(dot, dots[i, 0]);
+                Canvas.SetTop(dot, dots[i, 1]);
+                c.Children.Add(dot);
+            }
+            return c;
         }
 
         private Border MakeSegmentTrack()
@@ -959,7 +1010,7 @@ namespace TempTray
             ControlTemplate tpl = new ControlTemplate(typeof(Button));
             FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
             bd.Name = "bd";
-            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
             bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
             bd.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
             bd.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });

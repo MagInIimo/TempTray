@@ -361,11 +361,12 @@ namespace TempTray
 
             Loc.SetLanguage("ru");
             AppConfig pvColorCfg = new AppConfig();
+            pvColorCfg.PillStyle = "custom";
             pvColorCfg.PillCustomColor = "#1D4ED8";
             pvColorCfg.PillCustomOpacity = 65;
             pvColorCfg.PillShowBorder = true;
             UIElement colorDlgEl = WidgetWindow.BuildCustomPillColorContent(pvColorCfg, false, null, null, null);
-            SaveElementPng(colorDlgEl, 356, 300, Path.Combine(outDir, "color_dialog.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
+            SaveElementPng(colorDlgEl, 376, 360, Path.Combine(outDir, "color_dialog.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
 
             UIElement popUpdEl = pop.BuildPreviewElement(normal, cfg, false, "v1.0.1");
             SaveElementPng(popUpdEl, 368, 490, Path.Combine(outDir, "popup_update.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
@@ -720,13 +721,7 @@ namespace TempTray
                 _config.Save();
                 if (_widget != null) _widget.ApplyConfigChanges();
             };
-            w.CustomPillColorRequested += delegate
-            {
-                if (WidgetWindow.ShowCustomPillColorDialog(_config, TaskbarInterop.IsSystemLightTheme()))
-                {
-                    if (_widget != null) _widget.ApplyConfigChanges();
-                }
-            };
+            w.CustomPillColorRequested += OpenCustomPillColorDialog;
             w.ToggleFullscreenHideRequested += delegate
             {
                 _config.HideInFullscreen = !_config.HideInFullscreen;
@@ -812,6 +807,11 @@ namespace TempTray
             };
             _popup.IntervalChanged += ApplyInterval;
             _popup.ResetMinMaxRequested += ResetMinMax;
+            _popup.StyleDialogRequested += delegate
+            {
+                _popup.ClosePopup();
+                OpenCustomPillColorDialog();
+            };
             _popup.ToggleAutostartRequested += ToggleAutostart;
             _popup.ElevateRequested += RunElevatedSetupOrRelaunch;
             _popup.InstallPawnIoRequested += delegate
@@ -854,6 +854,14 @@ namespace TempTray
                 null,
                 -1,
                 true);
+        }
+
+        private void OpenCustomPillColorDialog()
+        {
+            WidgetWindow.ShowCustomPillColorDialog(_config, TaskbarInterop.IsSystemLightTheme(), delegate
+            {
+                if (_widget != null) _widget.ApplyConfigChanges();
+            });
         }
 
         private void ApplyInterval(int ms)
