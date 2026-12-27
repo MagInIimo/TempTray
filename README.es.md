@@ -6,6 +6,10 @@
 
 Widget ligero y nativo de temperatura de **CPU** y **GPU** para la barra de tareas de **Windows 10 / 11**, con estilo Fluent Design.
 
+<p align="center">
+  <img src="docs/demo.gif" alt="TempTray demo" width="480" />
+</p>
+
 ![TempTray en la barra de tareas (dos filas)](docs/widget_stacked.png)
 
 ![TempTray en la barra de tareas (una fila)](docs/widget_horizontal.png)
@@ -14,13 +18,17 @@ Widget ligero y nativo de temperatura de **CPU** y **GPU** para la barra de tare
 
 ![Panel de detalles de TempTray](docs/popup_en.png)
 
+<p align="center">
+  <img src="docs/color_dialog.png" alt="Selector de color y fondo de TempTray" width="320" />
+</p>
+
 ## Características
 
 - **Sensores de hardware reales** (sin lecturas ACPI falsas):
   - **Intel Core:** temperatura del paquete y de cada núcleo mediante **PawnIO** + `IntelMSR.bin` integrado (Intel DTS), además de uso, consumo (RAPL, W) y frecuencia.
   - **AMD Ryzen (Zen 1–5, Family 17h–1Ah):** temperatura `Tdie` (con ajuste `Tctl` correcto) y chiplets `CCD` mediante **PawnIO** + `AMDFamily17.bin` integrado, además de uso, consumo y frecuencia.
   - **AMD anteriores (FX / Phenom / Athlon / serie A, Family 10h–16h):** mediante **PawnIO** + `AMDFamily10.bin` integrado.
-  - **NVIDIA:** mediante `nvml.dll` — temperatura, uso, VRAM, potencia, ventilador y frecuencia.
+  - **NVIDIA:** mediante `nvml.dll` — temperatura, uso, VRAM, potencia (con respaldo `% TDP` vía NVAPI o auto-ocultación limpia en tarjetas como GTX 1050 Ti), ventilador y frecuencia.
   - **AMD Radeon (RX 400–9000, Vega, R9, HD 7000, APU):** mediante `atiadlxx.dll` (ADL2 PMLog + Overdrive5).
   - **Intel Arc / Iris Xe / UHD:** mediante `ControlLib.dll` (Intel IGCL).
   - En equipos con dos GPU (integrada + dedicada), selecciona automáticamente la GPU dedicada.
@@ -29,14 +37,16 @@ Widget ligero y nativo de temperatura de **CPU** y **GPU** para la barra de tare
   - *Una fila* — iconos vectoriales con o sin etiquetas.
   - *Compacto (Mini)* — solo barras de color y temperaturas.
 - **Comportamiento inteligente:**
-  - Se alinea a la izquierda de la flecha de la bandeja del sistema (`^`) y se adapta a cambios de tema (oscuro/claro), escala DPI y reinicios de `explorer.exe`.
+  - Se alinea a la izquierda de la flecha de la bandeja del sistema (`^`), se acopla sincronizadamente junto a **CodexTray** (espacio exacto de `4 px`, sin solapamientos) y se adapta a cambios de tema (oscuro/claro), escala DPI y reinicios de `explorer.exe`.
+  - Información emergente redondeada al pasar el cursor (`TempTray`, CPU, GPU) al estilo de CodexTray.
   - Cálculo dinámico de ancho: nunca se recorta, ni siquiera a `100°`.
-  - Se oculta automáticamente en juegos y vídeos a pantalla completa.
-  - Panel desplegable (clic izquierdo) con gráficos en vivo, mín./máx., núcleos / CCD y ajustes rápidos.
+  - Ocultación y retorno instantáneos (`0 ms`) en juegos y vídeos a pantalla completa (YouTube en Firefox/Chrome, tecla `Win` / menú Inicio, comprobación física de la barra de tareas y `DWMWA_TRANSITIONS_FORCEDISABLED` sin parpadeos).
+  - Fondo personalizable con selector de color Fluent (clic derecho → *Background*: transparente, sutil, oscuro, claro o `#HEX` propio + opacidad + borde).
+  - Panel desplegable (clic izquierdo) con doble gráfico en vivo (Temperatura °C + Uso %), mín./máx., núcleos / CCD, detección de PawnIO roto con botón de instalación en la tarjeta de CPU, controles segmentados, fuente `Display` nítida (`Ideal` en *Autostart*) y botón compacto `↑ Update` cuando hay una nueva versión en GitHub.
   - Menú contextual (clic derecho) que se cierra al instante al hacer clic fuera, `Alt+Tab` o `Esc`.
   - **Inicio automático sin aviso de UAC**, sincronizado en ambos sentidos con el **Administrador de tareas → Aplicaciones de arranque**.
 - **Idiomas de la aplicación:** **English** y **Русский** (detección automática según Windows; se cambia desde clic derecho → *Language*).
-- **Un solo archivo:** ~280 KB `.exe`, funciona con `.NET Framework 4.8` incluido en Windows.
+- **Un solo archivo:** ~289 KB `.exe`, funciona con `.NET Framework 4.8` incluido en Windows.
 
 ## Requisitos
 

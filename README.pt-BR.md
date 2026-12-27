@@ -6,6 +6,10 @@
 
 Widget leve e nativo de temperatura de **CPU** e **GPU** para a barra de tarefas do **Windows 10 / 11**, no estilo Fluent Design.
 
+<p align="center">
+  <img src="docs/demo.gif" alt="TempTray demo" width="480" />
+</p>
+
 ![TempTray na barra de tarefas (duas linhas)](docs/widget_stacked.png)
 
 ![TempTray na barra de tarefas (uma linha)](docs/widget_horizontal.png)
@@ -14,13 +18,17 @@ Widget leve e nativo de temperatura de **CPU** e **GPU** para a barra de tarefas
 
 ![Painel de detalhes do TempTray](docs/popup_en.png)
 
+<p align="center">
+  <img src="docs/color_dialog.png" alt="Seletor de cor e fundo do TempTray" width="320" />
+</p>
+
 ## Recursos
 
 - **Sensores de hardware reais** (sem leituras ACPI falsas):
   - **Intel Core:** temperatura do pacote e de cada núcleo via **PawnIO** + `IntelMSR.bin` embutido (Intel DTS), além de uso, consumo (RAPL, W) e clock.
   - **AMD Ryzen (Zen 1–5, Family 17h–1Ah):** temperatura `Tdie` (com offset `Tctl` correto) e chiplets `CCD` via **PawnIO** + `AMDFamily17.bin` embutido, além de uso, consumo e clock.
   - **AMD antigos (FX / Phenom / Athlon / série A, Family 10h–16h):** via **PawnIO** + `AMDFamily10.bin` embutido.
-  - **NVIDIA:** via `nvml.dll` — temperatura, uso, VRAM, potência, ventoinha e clock.
+  - **NVIDIA:** via `nvml.dll` — temperatura, uso, VRAM, potência (com fallback `% TDP` via NVAPI ou ocultação automática em placas como GTX 1050 Ti), ventoinha e clock.
   - **AMD Radeon (RX 400–9000, Vega, R9, HD 7000, APUs):** via `atiadlxx.dll` (ADL2 PMLog + Overdrive5).
   - **Intel Arc / Iris Xe / UHD:** via `ControlLib.dll` (Intel IGCL).
   - Em PCs com duas GPUs (integrada + dedicada), seleciona automaticamente a GPU dedicada.
@@ -29,14 +37,16 @@ Widget leve e nativo de temperatura de **CPU** e **GPU** para a barra de tarefas
   - *Uma linha* — ícones vetoriais com ou sem rótulos.
   - *Compacto (Mini)* — apenas barras coloridas e temperaturas.
 - **Comportamento inteligente no Windows 11:**
-  - Fica alinhado à esquerda da seta da bandeja do sistema (`^`) e se ajusta a mudanças de tema (claro/escuro), escala DPI e reinício do `explorer.exe`.
+  - Fica alinhado à esquerda da seta da bandeja do sistema (`^`), sincroniza o encaixe ao lado do **CodexTray** (espaço exato de `4 px`, sem sobreposição) e se ajusta a mudanças de tema (claro/escuro), escala DPI e reinício do `explorer.exe`.
+  - Dica flutuante arredondada ao passar o mouse (`TempTray`, CPU, GPU) no estilo do CodexTray.
   - Largura calculada dinamicamente: nada é cortado, nem em `100°`.
-  - Oculta automaticamente em jogos e vídeos em tela cheia.
-  - Painel flutuante (clique esquerdo) com gráficos em tempo real, mín./máx., núcleos / CCD e atalhos rápidos.
+  - Ocultação e retorno instantâneos (`0 ms`) em jogos e vídeos em tela cheia (YouTube no Firefox/Chrome, tecla `Win` / Menu Iniciar, verificação física da barra de tarefas e `DWMWA_TRANSITIONS_FORCEDISABLED` sem travadinhas).
+  - Fundo personalizável com seletor de cor Fluent (clique direito → *Background*: transparente, sutil, escuro, claro ou `#HEX` próprio + opacidade + borda).
+  - Painel flutuante (clique esquerdo) com gráfico duplo em tempo real (Temp °C + Uso %), mín./máx., núcleos / CCD, verificação do PawnIO com botão de instalação no cartão da CPU, controles segmentados, fonte `Display` nítida (`Ideal` em *Autostart*) e botão compacto `↑ Update` quando há nova versão no GitHub.
   - Menu contextual (clique direito) que fecha instantaneamente ao clicar fora, `Alt+Tab` ou `Esc`.
   - **Inicialização automática sem prompt de UAC**, sincronizada nos dois sentidos com o **Gerenciador de Tarefas → Inicializar**.
 - **Idiomas do aplicativo:** **English** e **Русский** (detectado automaticamente pelo Windows; altere em clique direito → *Language*).
-- **Um único arquivo:** ~280 KB `.exe`, roda no `.NET Framework 4.8` nativo do Windows.
+- **Um único arquivo:** ~289 KB `.exe`, roda no `.NET Framework 4.8` nativo do Windows.
 
 ## Requisitos
 

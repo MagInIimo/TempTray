@@ -18,13 +18,17 @@ Lightweight native **CPU** and **GPU** temperature monitor widget for the **Wind
 
 ![TempTray details panel (English)](docs/popup_en.png)
 
+<p align="center">
+  <img src="docs/color_dialog.png" alt="TempTray custom background picker" width="320" />
+</p>
+
 ## Features
 
 - **Real hardware sensors** (no fake ACPI dummy readings):
   - **Intel Core CPUs:** Package and per-core temperatures via **PawnIO** + embedded `IntelMSR.bin` (Intel DTS), plus load, power (RAPL, W), and clock.
   - **AMD Ryzen (Zen 1–5, Family 17h–1Ah):** `Tdie` (with proper `Tctl` offset) and `CCD` chiplet temps via **PawnIO** + embedded `AMDFamily17.bin`, plus load, power (RAPL, W), and clock.
   - **Older AMD CPUs (FX / Phenom / Athlon / A-series, Family 10h–16h):** via **PawnIO** + embedded `AMDFamily10.bin`.
-  - **NVIDIA GPUs:** via `nvml.dll` — temp, load, VRAM, power, fan speed, and clock.
+  - **NVIDIA GPUs:** via `nvml.dll` — temp, load, VRAM, power (with NVAPI `% TDP` fallback or clean auto-hide on older cards like GTX 1050 Ti), fan speed, and clock.
   - **AMD Radeon GPUs (RX 400–9000, Vega, R9, HD 7000, APUs):** via `atiadlxx.dll` (ADL2 PMLog + Overdrive5 fallback).
   - **Intel Arc / Iris Xe / UHD GPUs:** via `ControlLib.dll` (Intel IGCL).
   - Automatically prefers the discrete GPU on multi-GPU systems.
@@ -33,15 +37,16 @@ Lightweight native **CPU** and **GPU** temperature monitor widget for the **Wind
   - *Single row* — horizontal pill with crisp vector icons (with or without labels).
   - *Compact (Mini)* — ultra-narrow color bars + temperatures.
 - **Smart Windows 11 behavior:**
-  - Docks cleanly to the left of the system tray chevron (`^`) and adapts to tray changes, Light/Dark theme, DPI scaling, and `explorer.exe` restarts.
+  - Docks cleanly to the left of the system tray chevron (`^`), stays aligned side-by-side next to **CodexTray** (`4 px` gap, instant slot sync), and adapts to tray changes, Light/Dark theme, DPI scaling, and `explorer.exe` restarts.
+  - Rounded Fluent hover tooltip (`TempTray`, CPU, GPU) matching CodexTray's style.
   - Dynamic width measurement — zero clipping even at `100°`.
-  - Automatically hides in fullscreen games and videos (physical taskbar occlusion check + instant WinEvent hooks).
-  - Customizable pill background & color picker (RMB → *Background*: Transparent, Subtle, Dark, Light, or custom `#HEX` + opacity + border).
-  - Fluent details popup (LMB) with dual live sparklines (Temperature °C + Load %), session min/max, per-core / CCD temps, segmented controls, and a compact `↑ Update` button in the header when a newer GitHub release is available.
+  - Instant `0 ms` hide/show in fullscreen games and videos (Firefox/Chrome YouTube, `Win` key / Start Menu, physical taskbar occlusion check, `DWMWA_TRANSITIONS_FORCEDISABLED` with no animation wobble).
+  - Customizable pill background & Fluent color picker (RMB → *Background*: Transparent, Subtle, Dark, Light, or custom `#HEX` + opacity + border).
+  - Fluent details popup (LMB) with dual live sparklines (Temperature °C + Load %), session min/max, per-core / CCD temps, PawnIO integrity check with a one-click install button inside the CPU card, full-width segmented controls, crisp `Display` text (`Ideal` on the *Autostart* label), and a compact `↑ Update` button in the header when a newer GitHub release is available.
   - Dark/light Fluent context menu (RMB) that closes immediately on outside click, `Alt+Tab`, or `Esc`.
   - **Silent startup without UAC prompts**, integrated two-way with **Task Manager → Startup apps** (on-demand Task Scheduler `RunLevel: Highest`).
 - **Languages:** The app supports **English** and **Russian** (auto-detected from Windows, switchable live via RMB → *Language*).
-- **Tiny single file:** ~280 KB standalone `.exe`, runs on built-in `.NET Framework 4.8`, zero external dependencies.
+- **Tiny single file:** ~289 KB standalone `.exe`, runs on built-in `.NET Framework 4.8`, zero external dependencies.
 
 ## Requirements
 
