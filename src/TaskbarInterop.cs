@@ -25,8 +25,13 @@ namespace TempTray
         public const uint EVENT_OBJECT_UNCLOAKED = 0x8018;
         public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
         public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
+        private const int DWMWA_TRANSITIONS_FORCEDISABLED = 3;
         private const int DWMWA_CLOAKED = 14;
         private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        public const int DockPropOffset = 0x10000;
+        public const string DockLeftPropName = "TempTray_DockLeftPx";
+        public const string DockTrayLeftPropName = "TempTray_DockTrayLeftPx";
+        public const string DockUpdatedMsgName = "TempTray_DockUpdated_v1";
 
         public delegate void WinEventDelegate(
             IntPtr hWinEventHook,
@@ -41,6 +46,12 @@ namespace TempTray
         private static readonly System.Text.StringBuilder _classBuf = new System.Text.StringBuilder(128);
         private static readonly System.Text.StringBuilder _procPathBuf = new System.Text.StringBuilder(260);
         private static IntPtr _lastFullscreenHwnd = IntPtr.Zero;
+        private static IntPtr _cachedCodexTrayHwnd = IntPtr.Zero;
+        private static uint _dockUpdatedMsg;
+
+        public static bool LastForegroundWasStartOverlay { get; private set; }
+
+        public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
@@ -162,6 +173,21 @@ namespace TempTray
         [DllImport("dwmapi.dll")]
         private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
 
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool SetPropW(IntPtr hWnd, string lpString, IntPtr hData);
+
+        [DllImport("user32.dll")]
+        private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder lpString, int nMaxCount);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
         [DllImport("user32.dll")]
         public static extern IntPtr GetForegroundWindow();
 
@@ -226,8 +252,71 @@ namespace TempTray
             int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
             exStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
             SetWindowLong(hwnd, GWL_EXSTYLE, exStyle);
+            // Disable DWM show/hide/resize transition animations so the pill snaps crisply with zero wobble
+            try
+            {
+                int disable = 1;
+                DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, ref disable, sizeof(int));
+            }
+            catch
+            {
+            }
             SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+
+        public static void PublishDockAnchor(IntPtr myHwnd, int leftPx, int trayLeftPx)
+        {
+            if (myHwnd == IntPtr.Zero) return;
+            try
+            {
+                SetPropW(myHwnd, DockLeftPropName, new IntPtr(leftPx + DockPropOffset));
+                SetPropW(myHwnd, DockTrayLeftPropName, new IntPtr(trayLeftPx + DockPropOffset));
+            }
+            catch
+            {
+            }
+        }
+
+        public static void NotifyCodexTrayDockUpdated()
+        {
+            try
+            {
+                if (_dockUpdatedMsg == 0)
+                    _dockUpdatedMsg = RegisterWindowMessage(DockUpdatedMsgName);
+                if (_dockUpdatedMsg == 0) return;
+
+                if (_cachedCodexTrayHwnd == IntPtr.Zero || !IsWindow(_cachedCodexTrayHwnd))
+                {
+                    _cachedCodexTrayHwnd = IntPtr.Zero;
+                    EnumWindows(delegate(IntPtr h, IntPtr lp)
+                    {
+                        System.Text.StringBuilder sb = new System.Text.StringBuilder(64);
+                        GetWindowText(h, sb, sb.Capacity);
+                        if (sb.ToString() == "CodexTray")
+                        {
+                            _cachedCodexTrayHwnd = h;
+                            return false;
+                        }
+                        return true;
+                    }, IntPtr.Zero);
+                }
+
+                if (_cachedCodexTrayHwnd != IntPtr.Zero)
+                    PostMessage(_cachedCodexTrayHwnd, _dockUpdatedMsg, IntPtr.Zero, IntPtr.Zero);
+            }
+            catch
+            {
+            }
+        }
+
+        public static bool IsRelevantCloakWindow(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            if (hwnd == _lastFullscreenHwnd) return true;
+            _classBuf.Length = 0;
+            GetClassName(hwnd, _classBuf, _classBuf.Capacity);
+            return IsStartOrSearchShellHost(hwnd, _classBuf.ToString());
         }
 
         public static bool IsSystemLightTheme()
@@ -368,6 +457,7 @@ namespace TempTray
 
         public static bool IsTaskbarHiddenOrObscured(IntPtr taskbarHwnd, RECT taskbarRect, bool checkFullscreen, bool prevHidden, uint myPid)
         {
+            LastForegroundWasStartOverlay = false;
             if (taskbarHwnd == IntPtr.Zero || !IsWindowVisible(taskbarHwnd))
                 return true;
 
@@ -453,7 +543,10 @@ namespace TempTray
                     // Pressing Win / opening Start Menu or Search reveals the taskbar right over fullscreen games:
                     // show TempTray immediately without clearing _lastFullscreenHwnd so closing Start hides it instantly!
                     if (IsStartOrSearchShellHost(fg, clsName))
+                    {
+                        LastForegroundWasStartOverlay = true;
                         return false;
+                    }
 
                     // 3) Exclusive fullscreen / stretched 4:3 games (even ones that keep WS_CAPTION!)
                     QUERY_USER_NOTIFICATION_STATE state;

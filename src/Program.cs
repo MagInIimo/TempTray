@@ -463,6 +463,8 @@ namespace TempTray
         private int _lastTop = int.MinValue;
         private int _lastW = int.MinValue;
         private int _lastH = int.MinValue;
+        private int _lastPublishedDockLeft = int.MinValue;
+        private int _lastPublishedTrayLeft = int.MinValue;
         private IntPtr _lastTaskbarHwnd = IntPtr.Zero;
         private bool _hasPendingShow;
         private int _pendingLeft;
@@ -499,7 +501,9 @@ namespace TempTray
             WireEvents();
             RegisterExitEvent();
 
-            // Show widget initially offscreen or anchored cleanly
+            // Start offscreen so the pill HWND never flashes at WPF's default (130, 130) even on startup in fullscreen
+            _widget.Left = -32000;
+            _widget.Top = -32000;
             _widget.Show();
             _widgetVisible = true;
             UpdatePositionAndZOrder(true);
@@ -524,7 +528,7 @@ namespace TempTray
             _updateTimer = new Timer(OnUpdateCheckTick, null, 10000, 60 * 60 * 1000);
 
             _positionTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher);
-            _positionTimer.Interval = TimeSpan.FromMilliseconds(300);
+            _positionTimer.Interval = TimeSpan.FromMilliseconds(150);
             _positionTimer.Tick += delegate { UpdatePositionAndZOrder(false); };
             _positionTimer.Start();
 
@@ -539,7 +543,7 @@ namespace TempTray
             if (_delayedSyncTimer == null) return;
             _delayedSyncTimer.Stop();
             _burstSyncStep = 0;
-            _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(45);
+            _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(35);
             _delayedSyncTimer.Start();
         }
 
@@ -552,9 +556,9 @@ namespace TempTray
             }
             UpdatePositionAndZOrder(false);
             _burstSyncStep++;
-            if (_burstSyncStep == 1) _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(85);
-            else if (_burstSyncStep == 2) _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(120);
-            else if (_burstSyncStep == 3) _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(150);
+            if (_burstSyncStep == 1) _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(70);
+            else if (_burstSyncStep == 2) _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(105);
+            else if (_burstSyncStep == 3) _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(140);
             else _delayedSyncTimer.Stop();
         }
 
@@ -605,10 +609,11 @@ namespace TempTray
             uint dwmsEventTime)
         {
             if (_shuttingDown) return;
-            // Filter cloak/uncloak to top-level windows only so child UI elements never cause extra work
-            if ((eventType == TaskbarInterop.EVENT_OBJECT_CLOAKED ||
-                 eventType == TaskbarInterop.EVENT_OBJECT_UNCLOAKED) &&
-                (idObject != 0 || idChild != 0))
+            // Filter cloak/uncloak strictly to Start/Search shell hosts or the tracked fullscreen window so unrelated
+            // browser popups, tooltips, and IME windows never reset our 100ms fullscreen-exit stability window!
+            bool isCloakEvent = (eventType == TaskbarInterop.EVENT_OBJECT_CLOAKED ||
+                                 eventType == TaskbarInterop.EVENT_OBJECT_UNCLOAKED);
+            if (isCloakEvent && (idObject != 0 || idChild != 0 || !TaskbarInterop.IsRelevantCloakWindow(hwnd)))
             {
                 return;
             }
@@ -887,6 +892,35 @@ namespace TempTray
             TaskbarInterop.RECT tbRect;
             TaskbarInterop.RECT trayRect;
             bool ok = TaskbarInterop.TryGetTaskbarAnchors(out tbHwnd, out tbRect, out trayRect);
+
+            double scale = ok ? TaskbarInterop.GetTaskbarDpiScale(tbHwnd) : 1.0;
+            Size dipSz = _widget.GetDesiredDipSize();
+            int wPx = (int)Math.Round(dipSz.Width * scale);
+            int hPx = ok ? Math.Min(tbRect.Height - 4, (int)Math.Round(dipSz.Height * scale)) : (int)Math.Round(dipSz.Height * scale);
+            if (ok && hPx < 24) hPx = tbRect.Height;
+            int gapPx = (int)Math.Round(_config.GapPx * scale);
+
+            int rightPx = 0;
+            int leftPx = 0;
+            int topPx = 0;
+            bool validAnchor = ok && tbRect.Height >= 24 && tbRect.Height <= 120 && trayRect.Left > tbRect.Left;
+            if (validAnchor)
+            {
+                rightPx = trayRect.Left - gapPx;
+                leftPx = rightPx - wPx;
+                topPx = tbRect.Top + (tbRect.Height - hPx) / 2;
+
+                // Always publish our exact target dock slot to sibling widgets (CodexTray), even while hidden
+                // in fullscreen or starting inside a fullscreen game, so zero overlap can ever happen!
+                if (leftPx != _lastPublishedDockLeft || trayRect.Left != _lastPublishedTrayLeft)
+                {
+                    _lastPublishedDockLeft = leftPx;
+                    _lastPublishedTrayLeft = trayRect.Left;
+                    TaskbarInterop.PublishDockAnchor(myHwnd, leftPx, trayRect.Left);
+                    TaskbarInterop.NotifyCodexTrayDockUpdated();
+                }
+            }
+
             bool obscured = !ok || TaskbarInterop.IsTaskbarHiddenOrObscured(tbHwnd, tbRect, _config.HideInFullscreen, !_widgetVisible, _myPid);
             if (obscured)
             {
@@ -900,22 +934,19 @@ namespace TempTray
                 return;
             }
 
-            double scale = TaskbarInterop.GetTaskbarDpiScale(tbHwnd);
-            Size dipSz = _widget.GetDesiredDipSize();
-            int wPx = (int)Math.Round(dipSz.Width * scale);
-            int hPx = Math.Min(tbRect.Height - 4, (int)Math.Round(dipSz.Height * scale));
-            if (hPx < 24) hPx = tbRect.Height;
-            int gapPx = (int)Math.Round(_config.GapPx * scale);
-
-            int rightPx = trayRect.Left - gapPx;
-            int leftPx = rightPx - wPx;
-            int topPx = tbRect.Top + (tbRect.Height - hPx) / 2;
+            if (!validAnchor)
+            {
+                rightPx = trayRect.Left - gapPx;
+                leftPx = rightPx - wPx;
+                topPx = tbRect.Top + (tbRect.Height - hPx) / 2;
+            }
 
             bool needsShow = !_widgetVisible;
-            if (needsShow && !force)
+            if (needsShow && !force && !TaskbarInterop.LastForegroundWasStartOverlay)
             {
                 // When returning from fullscreen (e.g. YouTube / game exit), wait until the taskbar
-                // position settles completely (~110 ms) so the pill appears cleanly in 1 frame with zero jitter.
+                // position settles completely (~100 ms, matching CodexTray) so both pills appear together in 1 frame.
+                // Start Menu / Search (Win key) bypasses this wait for instant 0 ms response.
                 DateTime now = DateTime.UtcNow;
                 bool sameTarget = _hasPendingShow &&
                     leftPx == _pendingLeft &&
@@ -936,7 +967,7 @@ namespace TempTray
                     StartBurstSync();
                     return;
                 }
-                if ((now - _pendingShowSince).TotalMilliseconds < 110.0)
+                if ((now - _pendingShowSince).TotalMilliseconds < 100.0)
                 {
                     if (_delayedSyncTimer != null && !_delayedSyncTimer.IsEnabled)
                         StartBurstSync();

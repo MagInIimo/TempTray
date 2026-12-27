@@ -323,7 +323,7 @@ namespace TempTray
 
             TextBlock title = new TextBlock
             {
-                Text = Loc.T("Установка TempTray v1.0.2", "TempTray v1.0.2 Setup"),
+                Text = Loc.T("Установка TempTray v1.0.3", "TempTray v1.0.3 Setup"),
                 FontFamily = Theme.DisplayFont,
                 FontSize = 15.5,
                 FontWeight = FontWeights.SemiBold,
@@ -643,7 +643,7 @@ namespace TempTray
                     ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
                     using (WebClient wc = new WebClient())
                     {
-                        wc.Headers.Add("User-Agent", "TempTray/1.0.2");
+                        wc.Headers.Add("User-Agent", "TempTray/1.0.3");
                         wc.DownloadFile("https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe", tempSetup);
                     }
 
@@ -713,7 +713,7 @@ namespace TempTray
                 {
                     if (key == null) return;
                     key.SetValue("DisplayName", "TempTray");
-                    key.SetValue("DisplayVersion", "1.0.2");
+                    key.SetValue("DisplayVersion", "1.0.3");
                     key.SetValue("Publisher", "MagInIimo");
                     key.SetValue("DisplayIcon", exePath + ",0");
                     key.SetValue("InstallLocation", installDir);
@@ -867,7 +867,7 @@ namespace TempTray
                     return v.Major + "." + v.Minor + "." + Math.Max(0, v.Build);
             }
             catch { }
-            return "1.0.2";
+            return "1.0.3";
         }
 
         public static bool TryCheckLatest(out string latestTag, out string releaseUrl)
