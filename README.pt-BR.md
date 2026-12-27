@@ -34,9 +34,9 @@ Widget leve e nativo de temperatura de **CPU** e **GPU** para a barra de tarefas
   - Oculta automaticamente em jogos e vídeos em tela cheia.
   - Painel flutuante (clique esquerdo) com gráficos em tempo real, mín./máx., núcleos / CCD e atalhos rápidos.
   - Menu contextual (clique direito) que fecha instantaneamente ao clicar fora, `Alt+Tab` ou `Esc`.
-  - **Inicialização automática sem prompt de UAC** via Agendador de Tarefas.
+  - **Inicialização automática sem prompt de UAC**, sincronizada nos dois sentidos com o **Gerenciador de Tarefas → Inicializar**.
 - **Idiomas do aplicativo:** **English** e **Русский** (detectado automaticamente pelo Windows; altere em clique direito → *Language*).
-- **Um único arquivo:** ~240 KB `.exe`, roda no `.NET Framework 4.8` nativo do Windows.
+- **Um único arquivo:** ~280 KB `.exe`, roda no `.NET Framework 4.8` nativo do Windows.
 
 ## Requisitos
 
@@ -119,7 +119,7 @@ TTcnfCQeyjVe27YAEVwDWAVAtaYjSAssbw
 
 </details>
 
-*(Também disponível dentro do app: clique esquerdo → botão **♥** no cabeçalho.)*
+*(Também disponível dentro do app: clique esquerdo → botão **♥** ou clique direito → **Support project**.)*
 
 ## Projetos relacionados
 

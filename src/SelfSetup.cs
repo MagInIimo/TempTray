@@ -266,7 +266,7 @@ namespace TempTray
             if (!string.IsNullOrEmpty(setupError))
             {
                 MessageBox.Show(
-                    "Не удалось завершить установку TempTray:\n\n" + setupError,
+                    Loc.T("Не удалось завершить установку TempTray:\n\n", "Failed to complete TempTray setup:\n\n") + setupError,
                     "TempTray",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);

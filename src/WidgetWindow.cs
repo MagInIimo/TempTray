@@ -1101,7 +1101,7 @@ namespace TempTray
                 Foreground = Theme.FreezeBrush(pal.ValueText),
                 VerticalAlignment = VerticalAlignment.Center
             });
-            Button closeBtn = MakeColorDialogBtn("✕", fieldBg, fieldBorder, pal.MutedText, 24, 24, 6, false);
+            Button closeBtn = MakeColorDialogBtn("✕", fieldBg, fieldBorder, pal.MutedText, 24, 24, 6, false, isLight);
             closeBtn.FontSize = 10.5;
             closeBtn.Padding = new Thickness(0);
             closeBtn.Click += delegate { if (onCancel != null) onCancel(); };
@@ -1245,7 +1245,7 @@ namespace TempTray
                 swBtn.ToolTip = hx;
                 swBtn.Background = Theme.FreezeBrush(sc);
                 swBtn.BorderThickness = new Thickness(1);
-                swBtn.BorderBrush = Theme.FreezeBrush(Color.FromArgb(0x34, 0xFF, 0xFF, 0xFF));
+                swBtn.BorderBrush = Theme.FreezeBrush(isLight ? Color.FromArgb(0x26, 0x00, 0x00, 0x00) : Color.FromArgb(0x34, 0xFF, 0xFF, 0xFF));
 
                 ControlTemplate swTpl = new ControlTemplate(typeof(Button));
                 FrameworkElementFactory swBd = new FrameworkElementFactory(typeof(Border));
@@ -1381,7 +1381,7 @@ namespace TempTray
                 isLight ? Color.FromArgb(0xE0, 0xFF, 0xFF, 0xFF) : Color.FromRgb(0x23, 0x26, 0x2E),
                 isLight ? Color.FromArgb(0x1E, 0x00, 0x00, 0x00) : Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF),
                 pal.ValueText,
-                double.NaN, 32, 7, false);
+                double.NaN, 32, 7, false, isLight);
             cancelBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
             cancelBtn.Click += delegate { if (onCancel != null) onCancel(); };
             Grid.SetColumn(cancelBtn, 0);
@@ -1392,7 +1392,7 @@ namespace TempTray
                 Color.FromRgb(0x0E, 0xA5, 0xE9),
                 Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF),
                 Colors.White,
-                double.NaN, 32, 7, true);
+                double.NaN, 32, 7, true, isLight);
             saveBtn.FontWeight = FontWeights.SemiBold;
             saveBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
             saveBtn.Click += delegate
@@ -1427,7 +1427,7 @@ namespace TempTray
             return g;
         }
 
-        private static Button MakeColorDialogBtn(string text, Color bg, Color border, Color fg, double width, double height, double radius, bool isAccent)
+        private static Button MakeColorDialogBtn(string text, Color bg, Color border, Color fg, double width, double height, double radius, bool isAccent, bool isLight)
         {
             Button btn = new Button();
             btn.Content = text;
@@ -1456,7 +1456,7 @@ namespace TempTray
 
             Color hoverBg = isAccent
                 ? Color.FromRgb(0x38, 0xBD, 0xF8)
-                : Color.FromRgb(0x2E, 0x33, 0x40);
+                : (isLight ? Color.FromRgb(0xE2, 0xE6, 0xEE) : Color.FromRgb(0x2E, 0x33, 0x40));
             Trigger tr = new Trigger { Property = Button.IsMouseOverProperty, Value = true };
             tr.Setters.Add(new Setter(Border.BackgroundProperty, Theme.FreezeBrush(hoverBg), "bd"));
             tpl.Triggers.Add(tr);

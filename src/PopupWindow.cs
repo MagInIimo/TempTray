@@ -1421,7 +1421,7 @@ namespace TempTray
             Palette pal = Palette.Create(isLight);
 
             Window dlg = new Window();
-            dlg.Title = "Поддержать TempTray";
+            dlg.Title = Loc.T("Поддержать TempTray", "Support TempTray");
             dlg.Width = 486;
             dlg.SizeToContent = SizeToContent.Height;
             dlg.WindowStyle = WindowStyle.None;
@@ -1439,7 +1439,7 @@ namespace TempTray
             };
             dlg.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
             {
-                if (e.ButtonState == MouseButtonState.Pressed)
+                if (e.ButtonState == MouseButtonState.Pressed && !(e.OriginalSource is Button))
                 {
                     try { dlg.DragMove(); } catch { }
                 }

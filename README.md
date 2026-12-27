@@ -35,12 +35,13 @@ Lightweight native **CPU** and **GPU** temperature monitor widget for the **Wind
 - **Smart Windows 11 behavior:**
   - Docks cleanly to the left of the system tray chevron (`^`) and adapts to tray changes, Light/Dark theme, DPI scaling, and `explorer.exe` restarts.
   - Dynamic width measurement — zero clipping even at `100°`.
-  - Automatically hides in fullscreen games and videos.
-  - Fluent details popup (LMB) with live sparklines, session min/max, per-core / CCD temps, and quick toggles.
+  - Automatically hides in fullscreen games and videos (physical taskbar occlusion check + instant WinEvent hooks).
+  - Customizable pill background & color picker (RMB → *Background*: Transparent, Subtle, Dark, Light, or custom `#HEX` + opacity + border).
+  - Fluent details popup (LMB) with dual live sparklines (Temperature °C + Load %), session min/max, per-core / CCD temps, segmented controls, and a compact `↑ Update` button in the header when a newer GitHub release is available.
   - Dark/light Fluent context menu (RMB) that closes immediately on outside click, `Alt+Tab`, or `Esc`.
-  - **Silent startup without UAC prompts** via Task Scheduler (`RunLevel: Highest`).
+  - **Silent startup without UAC prompts**, integrated two-way with **Task Manager → Startup apps** (on-demand Task Scheduler `RunLevel: Highest`).
 - **Languages:** The app supports **English** and **Russian** (auto-detected from Windows, switchable live via RMB → *Language*).
-- **Tiny single file:** ~240 KB standalone `.exe`, runs on built-in `.NET Framework 4.8`, zero external dependencies.
+- **Tiny single file:** ~280 KB standalone `.exe`, runs on built-in `.NET Framework 4.8`, zero external dependencies.
 
 ## Requirements
 
@@ -130,7 +131,7 @@ TTcnfCQeyjVe27YAEVwDWAVAtaYjSAssbw
 
 </details>
 
-*(Also accessible inside the app: LMB → **♥** button in the panel header.)*
+*(Also accessible inside the app: LMB → **♥** button in the panel header, or RMB → **Support project**.)*
 
 ## Related projects
 

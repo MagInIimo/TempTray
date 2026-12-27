@@ -367,7 +367,7 @@ namespace TempTray
             UIElement colorDlgEl = WidgetWindow.BuildCustomPillColorContent(pvColorCfg, false, null, null, null);
             SaveElementPng(colorDlgEl, 356, 300, Path.Combine(outDir, "color_dialog.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
 
-            UIElement popUpdEl = pop.BuildPreviewElement(normal, cfg, false, "v1.4.3");
+            UIElement popUpdEl = pop.BuildPreviewElement(normal, cfg, false, "v1.0.1");
             SaveElementPng(popUpdEl, 368, 490, Path.Combine(outDir, "popup_update.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
 
             return 0;
