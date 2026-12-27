@@ -22,9 +22,12 @@ namespace TempTray
         public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
         public const uint EVENT_SYSTEM_MINIMIZESTART = 0x0016;
         public const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
+        public const uint EVENT_OBJECT_SHOW = 0x8002;
+        public const uint EVENT_OBJECT_HIDE = 0x8003;
+        public const uint EVENT_OBJECT_REORDER = 0x8004;
+        public const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
         public const uint EVENT_OBJECT_CLOAKED = 0x8017;
         public const uint EVENT_OBJECT_UNCLOAKED = 0x8018;
-        public const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
         public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
         public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
         private const int DWMWA_TRANSITIONS_FORCEDISABLED = 3;
@@ -300,8 +303,8 @@ namespace TempTray
             catch
             {
             }
-            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
-                SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }
 
         public static bool IsTaskbarAutoHiddenOrOffscreen(IntPtr taskbarHwnd, RECT taskbarRect)
@@ -558,10 +561,10 @@ namespace TempTray
                     int xLeft = taskbarRect.Left + Math.Min(80, Math.Max(12, taskbarRect.Width / 8));
                     int xMid = (taskbarRect.Left + taskbarRect.Right) / 2;
                     int xRight = taskbarRect.Right - Math.Min(28, Math.Max(10, taskbarRect.Width / 20));
-                    bool taskbarPhysicallyVisible =
-                        IsPointOnTaskbar(xLeft, midY, taskbarHwnd, myPid) ||
-                        IsPointOnTaskbar(xMid, midY, taskbarHwnd, myPid) ||
-                        IsPointOnTaskbar(xRight, midY, taskbarHwnd, myPid);
+                    bool hitL = IsPointOnTaskbar(xLeft, midY, taskbarHwnd, myPid);
+                    bool hitM = IsPointOnTaskbar(xMid, midY, taskbarHwnd, myPid);
+                    bool hitR = IsPointOnTaskbar(xRight, midY, taskbarHwnd, myPid);
+                    bool taskbarPhysicallyVisible = hitL || hitM || hitR;
 
                     if (!taskbarPhysicallyVisible)
                         return true;
@@ -589,6 +592,17 @@ namespace TempTray
                     if (IsDesktopOnlyClass(clsName))
                     {
                         _lastFullscreenHwnd = IntPtr.Zero;
+                        return false;
+                    }
+
+                    // If all 3 points physically hit the taskbar AND Shell_TrayWnd is already above the foreground window,
+                    // show immediately (0 ms) — avoids Firefox fullscreen-exit blink while fgRect finishes shrinking!
+                    if (hitL && hitM && hitR && IsWindowAboveAnother(taskbarHwnd, fg))
+                    {
+                        if (IsStartOrSearchShellHost(fg, clsName))
+                            LastForegroundWasStartOverlay = true;
+                        else
+                            _lastFullscreenHwnd = IntPtr.Zero;
                         return false;
                     }
 

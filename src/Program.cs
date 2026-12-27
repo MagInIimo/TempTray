@@ -444,6 +444,8 @@ namespace TempTray
         private TaskbarInterop.WinEventDelegate _winEventDelegate;
         private IntPtr _fgHook;
         private IntPtr _minHook;
+        private IntPtr _cloakHook;
+        private IntPtr _tbStateHook;
         private IntPtr _tbLocationHook;
         private uint _tbHookPid;
         private uint _tbHookTid;
@@ -469,8 +471,6 @@ namespace TempTray
         private int _lastPublishedDockLeft = int.MinValue;
         private int _lastPublishedTrayLeft = int.MinValue;
         private IntPtr _lastTaskbarHwnd = IntPtr.Zero;
-        private IntPtr _defaultOwner = IntPtr.Zero;
-        private IntPtr _attachedTaskbarHwnd = IntPtr.Zero;
         private bool _recreatingWidget;
         private bool _shuttingDown;
 
@@ -583,6 +583,14 @@ namespace TempTray
                     0,
                     0,
                     flags);
+                _cloakHook = TaskbarInterop.SetWinEventHook(
+                    TaskbarInterop.EVENT_OBJECT_CLOAKED,
+                    TaskbarInterop.EVENT_OBJECT_UNCLOAKED,
+                    IntPtr.Zero,
+                    _winEventDelegate,
+                    0,
+                    0,
+                    flags);
             }
             catch
             {
@@ -599,6 +607,11 @@ namespace TempTray
 
             try
             {
+                if (_tbStateHook != IntPtr.Zero)
+                {
+                    TaskbarInterop.UnhookWinEvent(_tbStateHook);
+                    _tbStateHook = IntPtr.Zero;
+                }
                 if (_tbLocationHook != IntPtr.Zero)
                 {
                     TaskbarInterop.UnhookWinEvent(_tbLocationHook);
@@ -608,6 +621,15 @@ namespace TempTray
                     _tbLocationDelegate = OnTaskbarLocationEvent;
                 _tbHookPid = pid;
                 _tbHookTid = tid;
+                uint flags = TaskbarInterop.WINEVENT_OUTOFCONTEXT | TaskbarInterop.WINEVENT_SKIPOWNPROCESS;
+                _tbStateHook = TaskbarInterop.SetWinEventHook(
+                    TaskbarInterop.EVENT_OBJECT_SHOW,
+                    TaskbarInterop.EVENT_OBJECT_REORDER,
+                    IntPtr.Zero,
+                    _tbLocationDelegate,
+                    pid,
+                    tid,
+                    flags);
                 _tbLocationHook = TaskbarInterop.SetWinEventHook(
                     TaskbarInterop.EVENT_OBJECT_LOCATIONCHANGE,
                     TaskbarInterop.EVENT_OBJECT_LOCATIONCHANGE,
@@ -615,7 +637,7 @@ namespace TempTray
                     _tbLocationDelegate,
                     pid,
                     tid,
-                    TaskbarInterop.WINEVENT_OUTOFCONTEXT | TaskbarInterop.WINEVENT_SKIPOWNPROCESS);
+                    flags);
             }
             catch
             {
@@ -645,9 +667,12 @@ namespace TempTray
             uint dwmsEventTime)
         {
             if (_shuttingDown) return;
+            bool isCloakEvent = (eventType == TaskbarInterop.EVENT_OBJECT_CLOAKED ||
+                                 eventType == TaskbarInterop.EVENT_OBJECT_UNCLOAKED);
+            if (isCloakEvent && (idObject != 0 || idChild != 0 || !TaskbarInterop.IsRelevantCloakWindow(hwnd)))
+                return;
             UpdatePositionAndZOrder(false);
-            if (!_config.HideInFullscreen)
-                StartBurstSync();
+            StartBurstSync();
         }
 
         private void CreateAndWireWidget()
@@ -750,11 +775,8 @@ namespace TempTray
         private void OnWidgetClosed(object sender, EventArgs e)
         {
             if (_shuttingDown || _recreatingWidget) return;
-            // Explorer restart/crash destroys cross-process owned HWNDs: cleanly recreate WidgetWindow!
             _recreatingWidget = true;
             _widget = null;
-            _attachedTaskbarHwnd = IntPtr.Zero;
-            _defaultOwner = IntPtr.Zero;
             _widgetVisible = false;
             _lastLeft = int.MinValue;
             _lastPublishedDockLeft = int.MinValue;
@@ -993,44 +1015,22 @@ namespace TempTray
                 }
             }
 
-            // Hide ONLY when Shell_TrayWnd itself is gone or auto-hidden off the monitor edge.
-            // During fullscreen video/games (Firefox YouTube, Chrome, borderless/D3D games), GWLP_HWNDPARENT = Shell_TrayWnd
-            // lets Windows DWM automatically hide and restore the pill in the exact same frame as the taskbar (0 ms lag!).
-            bool shouldHide = !ok || TaskbarInterop.IsTaskbarAutoHiddenOrOffscreen(tbHwnd, tbRect);
-            if (shouldHide)
+            if (ok)
+                EnsureTaskbarLocationHook(tbHwnd);
+
+            // Instant 0 ms hide during fullscreen / auto-hide taskbar, and instant 0 ms show the moment
+            // Shell_TrayWnd returns above the foreground window — no GWLP_HWNDPARENT (Win 11 isolates
+            // Shell_TrayWnd in its own Z-band) and no 100 ms artificial delay!
+            bool obscured = !ok || TaskbarInterop.IsTaskbarHiddenOrObscured(tbHwnd, tbRect, _config.HideInFullscreen, !_widgetVisible, _myPid);
+            if (obscured)
             {
                 if (_widgetVisible)
                 {
-                    TaskbarInterop.SetWindowPos(myHwnd, IntPtr.Zero, 0, 0, 0, 0,
-                        TaskbarInterop.SWP_NOZORDER | TaskbarInterop.SWP_NOMOVE | TaskbarInterop.SWP_NOSIZE | TaskbarInterop.SWP_NOACTIVATE | TaskbarInterop.SWP_HIDEWINDOW);
+                    TaskbarInterop.SetWindowPos(myHwnd, TaskbarInterop.HWND_TOPMOST, 0, 0, 0, 0,
+                        TaskbarInterop.SWP_NOMOVE | TaskbarInterop.SWP_NOSIZE | TaskbarInterop.SWP_NOACTIVATE | TaskbarInterop.SWP_HIDEWINDOW);
                     _widgetVisible = false;
                 }
                 return;
-            }
-
-            if (_defaultOwner == IntPtr.Zero)
-                _defaultOwner = TaskbarInterop.GetWindowOwner(myHwnd);
-
-            EnsureTaskbarLocationHook(tbHwnd);
-
-            bool justAttached = false;
-            bool ownedByTaskbar = false;
-            if (_config.HideInFullscreen)
-            {
-                if (_attachedTaskbarHwnd != tbHwnd)
-                {
-                    if (TaskbarInterop.SetWindowOwner(myHwnd, tbHwnd))
-                    {
-                        _attachedTaskbarHwnd = tbHwnd;
-                        justAttached = true;
-                    }
-                }
-                ownedByTaskbar = (_attachedTaskbarHwnd == tbHwnd);
-            }
-            else if (_attachedTaskbarHwnd != IntPtr.Zero)
-            {
-                TaskbarInterop.SetWindowOwner(myHwnd, _defaultOwner);
-                _attachedTaskbarHwnd = IntPtr.Zero;
             }
 
             if (!validAnchor)
@@ -1048,9 +1048,9 @@ namespace TempTray
                 hPx != _lastH ||
                 tbHwnd != _lastTaskbarHwnd;
 
-            bool droppedBelowTaskbar = !ownedByTaskbar && !TaskbarInterop.IsWindowAboveAnother(myHwnd, tbHwnd);
+            bool droppedBelowTaskbar = !TaskbarInterop.IsWindowAboveAnother(myHwnd, tbHwnd);
 
-            if (movedOrResized || needsShow || justAttached || droppedBelowTaskbar)
+            if (movedOrResized || needsShow || droppedBelowTaskbar)
             {
                 _lastLeft = leftPx;
                 _lastTop = topPx;
@@ -1067,53 +1067,23 @@ namespace TempTray
                     _widget.Height = targetDipH;
                 }
 
-                if (ownedByTaskbar)
+                if (needsShow)
                 {
-                    // Never call SetWindowPos(HWND_TOPMOST) while owned by Shell_TrayWnd — that would yank the pill above
-                    // fullscreen apps. Use SWP_NOZORDER for routine moves and GW_HWNDPREV only when attaching.
-                    if (needsShow)
+                    // Place & lay out while hidden, then reveal atomically in 1 frame with DWM transitions off
+                    if (movedOrResized)
                     {
-                        if (movedOrResized || justAttached)
-                        {
-                            TaskbarInterop.EnsurePositionedAboveTaskbar(myHwnd, tbHwnd, leftPx, topPx, wPx, hPx, movedOrResized);
-                            _widget.UpdateLayout();
-                        }
-                        TaskbarInterop.SetWindowPos(myHwnd, IntPtr.Zero, 0, 0, 0, 0,
-                            TaskbarInterop.SWP_NOZORDER | TaskbarInterop.SWP_NOMOVE | TaskbarInterop.SWP_NOSIZE | TaskbarInterop.SWP_NOACTIVATE | TaskbarInterop.SWP_SHOWWINDOW);
+                        TaskbarInterop.SetWindowPos(myHwnd, TaskbarInterop.HWND_TOPMOST, leftPx, topPx, wPx, hPx,
+                            TaskbarInterop.SWP_NOACTIVATE);
+                        _widget.UpdateLayout();
                     }
-                    else if (justAttached)
-                    {
-                        TaskbarInterop.EnsurePositionedAboveTaskbar(myHwnd, tbHwnd, leftPx, topPx, wPx, hPx, movedOrResized);
-                    }
-                    else if (movedOrResized)
-                    {
-                        TaskbarInterop.SetWindowPos(myHwnd, IntPtr.Zero, leftPx, topPx, wPx, hPx,
-                            TaskbarInterop.SWP_NOZORDER | TaskbarInterop.SWP_NOACTIVATE);
-                    }
+                    TaskbarInterop.SetWindowPos(myHwnd, TaskbarInterop.HWND_TOPMOST, 0, 0, 0, 0,
+                        TaskbarInterop.SWP_NOMOVE | TaskbarInterop.SWP_NOSIZE | TaskbarInterop.SWP_NOACTIVATE | TaskbarInterop.SWP_SHOWWINDOW);
                 }
                 else
                 {
-                    bool obscured = TaskbarInterop.IsTaskbarHiddenOrObscured(tbHwnd, tbRect, false, false, _myPid);
-                    if (!obscured)
-                    {
-                        if (needsShow)
-                        {
-                            if (movedOrResized)
-                            {
-                                TaskbarInterop.SetWindowPos(myHwnd, TaskbarInterop.HWND_TOPMOST, leftPx, topPx, wPx, hPx,
-                                    TaskbarInterop.SWP_NOACTIVATE);
-                                _widget.UpdateLayout();
-                            }
-                            TaskbarInterop.SetWindowPos(myHwnd, TaskbarInterop.HWND_TOPMOST, 0, 0, 0, 0,
-                                TaskbarInterop.SWP_NOMOVE | TaskbarInterop.SWP_NOSIZE | TaskbarInterop.SWP_NOACTIVATE | TaskbarInterop.SWP_SHOWWINDOW);
-                        }
-                        else
-                        {
-                            uint flags = TaskbarInterop.SWP_NOACTIVATE;
-                            if (!movedOrResized) flags |= TaskbarInterop.SWP_NOMOVE | TaskbarInterop.SWP_NOSIZE;
-                            TaskbarInterop.SetWindowPos(myHwnd, TaskbarInterop.HWND_TOPMOST, leftPx, topPx, wPx, hPx, flags);
-                        }
-                    }
+                    uint flags = TaskbarInterop.SWP_NOACTIVATE;
+                    if (!movedOrResized) flags |= TaskbarInterop.SWP_NOMOVE | TaskbarInterop.SWP_NOSIZE;
+                    TaskbarInterop.SetWindowPos(myHwnd, TaskbarInterop.HWND_TOPMOST, leftPx, topPx, wPx, hPx, flags);
                 }
                 _widgetVisible = true;
 
@@ -1257,28 +1227,18 @@ namespace TempTray
             _shuttingDown = true;
 
             try { if (_delayedSyncTimer != null) _delayedSyncTimer.Stop(); } catch { }
+            try { if (_tbStateHook != IntPtr.Zero) { TaskbarInterop.UnhookWinEvent(_tbStateHook); _tbStateHook = IntPtr.Zero; } } catch { }
             try { if (_tbLocationHook != IntPtr.Zero) { TaskbarInterop.UnhookWinEvent(_tbLocationHook); _tbLocationHook = IntPtr.Zero; } } catch { }
             try { if (_fgHook != IntPtr.Zero) { TaskbarInterop.UnhookWinEvent(_fgHook); _fgHook = IntPtr.Zero; } } catch { }
             try { if (_minHook != IntPtr.Zero) { TaskbarInterop.UnhookWinEvent(_minHook); _minHook = IntPtr.Zero; } } catch { }
+            try { if (_cloakHook != IntPtr.Zero) { TaskbarInterop.UnhookWinEvent(_cloakHook); _cloakHook = IntPtr.Zero; } } catch { }
             try { if (_positionTimer != null) _positionTimer.Stop(); } catch { }
             try { if (_updateTimer != null) _updateTimer.Dispose(); } catch { }
             try { if (_pollTimer != null) _pollTimer.Dispose(); } catch { }
             try { if (_exitWaitReg != null) _exitWaitReg.Unregister(null); } catch { }
             try { if (_exitEvent != null) _exitEvent.Close(); } catch { }
             try { if (_popup != null) _popup.Close(); } catch { }
-            try
-            {
-                if (_widget != null)
-                {
-                    if (_attachedTaskbarHwnd != IntPtr.Zero)
-                    {
-                        TaskbarInterop.SetWindowOwner(_widget.Handle, _defaultOwner);
-                        _attachedTaskbarHwnd = IntPtr.Zero;
-                    }
-                    _widget.Close();
-                }
-            }
-            catch { }
+            try { if (_widget != null) _widget.Close(); } catch { }
             try { if (_monitor != null) _monitor.Dispose(); } catch { }
 
             Shutdown(0);
