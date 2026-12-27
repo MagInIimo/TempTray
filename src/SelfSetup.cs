@@ -919,7 +919,8 @@ namespace TempTray
                 if (normRemote > normCur)
                 {
                     latestTag = tag.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? tag : ("v" + cleaned);
-                    releaseUrl = location.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? location : LatestReleasePageUrl;
+                    // Always open the permanent /releases/latest URL so deleting an old tag never causes a 404.
+                    releaseUrl = LatestReleasePageUrl;
                     return true;
                 }
             }

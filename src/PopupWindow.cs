@@ -460,8 +460,7 @@ namespace TempTray
             _updateBtn.Click += delegate
             {
                 ClosePopup();
-                string url = string.IsNullOrEmpty(_availableUpdateUrl) ? UpdateChecker.LatestReleasePageUrl : _availableUpdateUrl;
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(UpdateChecker.LatestReleasePageUrl) { UseShellExecute = true }); } catch { }
             };
             Grid.SetColumn(_updateBtn, 1);
             header.Children.Add(_updateBtn);
