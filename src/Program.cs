@@ -464,6 +464,13 @@ namespace TempTray
         private int _lastW = int.MinValue;
         private int _lastH = int.MinValue;
         private IntPtr _lastTaskbarHwnd = IntPtr.Zero;
+        private bool _hasPendingShow;
+        private int _pendingLeft;
+        private int _pendingTop;
+        private int _pendingW;
+        private int _pendingH;
+        private IntPtr _pendingTbHwnd = IntPtr.Zero;
+        private DateTime _pendingShowSince = DateTime.MinValue;
         private bool _shuttingDown;
 
         protected override void OnStartup(StartupEventArgs e)
@@ -883,6 +890,7 @@ namespace TempTray
             bool obscured = !ok || TaskbarInterop.IsTaskbarHiddenOrObscured(tbHwnd, tbRect, _config.HideInFullscreen, !_widgetVisible, _myPid);
             if (obscured)
             {
+                _hasPendingShow = false;
                 if (_widgetVisible)
                 {
                     TaskbarInterop.SetWindowPos(myHwnd, TaskbarInterop.HWND_TOPMOST, 0, 0, 0, 0,
@@ -903,6 +911,40 @@ namespace TempTray
             int leftPx = rightPx - wPx;
             int topPx = tbRect.Top + (tbRect.Height - hPx) / 2;
 
+            bool needsShow = !_widgetVisible;
+            if (needsShow && !force)
+            {
+                // When returning from fullscreen (e.g. YouTube / game exit), wait until the taskbar
+                // position settles completely (~110 ms) so the pill appears cleanly in 1 frame with zero jitter.
+                DateTime now = DateTime.UtcNow;
+                bool sameTarget = _hasPendingShow &&
+                    leftPx == _pendingLeft &&
+                    topPx == _pendingTop &&
+                    wPx == _pendingW &&
+                    hPx == _pendingH &&
+                    tbHwnd == _pendingTbHwnd;
+
+                if (!sameTarget)
+                {
+                    _hasPendingShow = true;
+                    _pendingLeft = leftPx;
+                    _pendingTop = topPx;
+                    _pendingW = wPx;
+                    _pendingH = hPx;
+                    _pendingTbHwnd = tbHwnd;
+                    _pendingShowSince = now;
+                    StartBurstSync();
+                    return;
+                }
+                if ((now - _pendingShowSince).TotalMilliseconds < 110.0)
+                {
+                    if (_delayedSyncTimer != null && !_delayedSyncTimer.IsEnabled)
+                        StartBurstSync();
+                    return;
+                }
+            }
+            _hasPendingShow = false;
+
             bool movedOrResized = force ||
                 leftPx != _lastLeft ||
                 topPx != _lastTop ||
@@ -910,7 +952,6 @@ namespace TempTray
                 hPx != _lastH ||
                 tbHwnd != _lastTaskbarHwnd;
 
-            bool needsShow = !_widgetVisible;
             bool droppedBelowTaskbar = !TaskbarInterop.IsWindowAboveAnother(myHwnd, tbHwnd);
 
             if (movedOrResized || needsShow || droppedBelowTaskbar)
@@ -921,17 +962,33 @@ namespace TempTray
                 _lastH = hPx;
                 _lastTaskbarHwnd = tbHwnd;
 
-                if (movedOrResized)
+                double targetDipW = wPx / scale;
+                double targetDipH = hPx / scale;
+                if (movedOrResized &&
+                    (Math.Abs(_widget.Width - targetDipW) > 0.1 || Math.Abs(_widget.Height - targetDipH) > 0.1))
                 {
-                    _widget.Width = wPx / scale;
-                    _widget.Height = hPx / scale;
+                    _widget.Width = targetDipW;
+                    _widget.Height = targetDipH;
                 }
 
-                uint flags = TaskbarInterop.SWP_NOACTIVATE;
-                if (needsShow) flags |= TaskbarInterop.SWP_SHOWWINDOW;
-                if (!movedOrResized) flags |= TaskbarInterop.SWP_NOMOVE | TaskbarInterop.SWP_NOSIZE;
-
-                TaskbarInterop.SetWindowPos(myHwnd, TaskbarInterop.HWND_TOPMOST, leftPx, topPx, wPx, hPx, flags);
+                if (needsShow)
+                {
+                    // Place and lay out while still hidden, then reveal atomically in a single frame
+                    if (movedOrResized)
+                    {
+                        TaskbarInterop.SetWindowPos(myHwnd, TaskbarInterop.HWND_TOPMOST, leftPx, topPx, wPx, hPx,
+                            TaskbarInterop.SWP_NOACTIVATE);
+                        _widget.UpdateLayout();
+                    }
+                    TaskbarInterop.SetWindowPos(myHwnd, TaskbarInterop.HWND_TOPMOST, leftPx, topPx, wPx, hPx,
+                        TaskbarInterop.SWP_NOMOVE | TaskbarInterop.SWP_NOSIZE | TaskbarInterop.SWP_NOACTIVATE | TaskbarInterop.SWP_SHOWWINDOW);
+                }
+                else
+                {
+                    uint flags = TaskbarInterop.SWP_NOACTIVATE;
+                    if (!movedOrResized) flags |= TaskbarInterop.SWP_NOMOVE | TaskbarInterop.SWP_NOSIZE;
+                    TaskbarInterop.SetWindowPos(myHwnd, TaskbarInterop.HWND_TOPMOST, leftPx, topPx, wPx, hPx, flags);
+                }
                 _widgetVisible = true;
 
                 if (movedOrResized && _popup != null && _popup.IsVisible)
