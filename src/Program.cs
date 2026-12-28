@@ -75,6 +75,12 @@ namespace TempTray
                         return SelfSetup.RunElevatedSetupGui(true);
                     return TryRelaunchSelfElevated("--setup-auto") ? 0 : 1;
                 }
+                if (cmd == "--update-silent")
+                {
+                    if (HardwareMonitor.CheckIsElevated())
+                        return SelfSetup.RunSilentUpdate(args);
+                    return 1; // an update worker never requests additional elevation
+                }
                 if (cmd == "--uninstall")
                 {
                     if (HardwareMonitor.CheckIsElevated())
@@ -210,7 +216,7 @@ namespace TempTray
                 Console.WriteLine("PawnIO Ready: " + s.PawnIoReady);
                 Console.WriteLine("CPU Name: " + s.CpuName);
                 Console.WriteLine("CPU TempAvailable: " + s.CpuTempAvailable + " TempC: " + s.CpuTempC + " TjMax: " + s.CpuTjMaxC + " TccOffset: " + s.CpuTccOffsetC);
-                Console.WriteLine("CPU Load: " + s.CpuLoadPercent.ToString("0.0", CultureInfo.InvariantCulture) + "% Power: " + s.CpuPowerW.ToString("0.0", CultureInfo.InvariantCulture) + "W Clock: " + s.CpuClockGhz.ToString("0.00", CultureInfo.InvariantCulture) + "GHz");
+                Console.WriteLine("CPU Load: " + (s.CpuLoadAvailable ? s.CpuLoadPercent.ToString("0.0", CultureInfo.InvariantCulture)+"%" : "N/A") + " Power: " + (s.CpuPowerAvailable?s.CpuPowerW.ToString("0.0", CultureInfo.InvariantCulture)+"W":"N/A") + " Clock: " + (s.CpuClockAvailable?s.CpuClockGhz.ToString("0.00", CultureInfo.InvariantCulture)+"GHz":"N/A"));
                 Console.WriteLine("CPU Status: " + s.CpuStatusText);
                 Console.WriteLine("CPU Diag: " + s.CpuDiagnostic);
                 if (s.CpuCoreTempsC != null && s.CpuCoreTempsC.Length > 0)
@@ -219,9 +225,9 @@ namespace TempTray
                 }
                 Console.WriteLine("GPU Name: " + s.GpuName);
                 Console.WriteLine("GPU TempAvailable: " + s.GpuTempAvailable + " TempC: " + s.GpuTempC);
-                Console.WriteLine("GPU Load: " + s.GpuLoadPercent + "% MemLoad: " + s.GpuMemLoadPercent + "% Fan: " + (s.GpuFanAvailable ? (s.GpuFanPercent + "%") : "N/A"));
-                Console.WriteLine("GPU Power: " + s.GpuPowerW.ToString("0.0", CultureInfo.InvariantCulture) + "W Clock: " + s.GpuClockMhz + "MHz MemClock: " + s.GpuMemClockMhz + "MHz");
-                Console.WriteLine("GPU VRAM: " + Theme.FormatVramGb(s.GpuVramUsedBytes) + " / " + Theme.FormatVramGb(s.GpuVramTotalBytes) + " GB");
+                Console.WriteLine("GPU Load: " + (s.GpuLoadAvailable?s.GpuLoadPercent+"%":"N/A") + " MemLoad: " + (s.GpuMemLoadAvailable?s.GpuMemLoadPercent+"%":"N/A") + " Fan: " + (s.GpuFanAvailable ? (s.GpuFanPercent + "%") : "N/A"));
+                Console.WriteLine("GPU Power: " + (s.GpuPowerAvailable?s.GpuPowerW.ToString("0.0", CultureInfo.InvariantCulture)+"W":"N/A") + " Clock: " + (s.GpuClockAvailable?s.GpuClockMhz+"MHz":"N/A") + " MemClock: " + (s.GpuMemClockAvailable?s.GpuMemClockMhz+"MHz":"N/A"));
+                Console.WriteLine("GPU VRAM: " + (s.GpuVramAvailable?Theme.FormatVramGb(s.GpuVramUsedBytes)+" / "+Theme.FormatVramGb(s.GpuVramTotalBytes)+" GB": s.GpuVramTotalAvailable ? "N/A / "+Theme.FormatVramGb(s.GpuVramTotalBytes)+" GB" : "N/A"));
                 Console.WriteLine("GPU Status: " + s.GpuStatusText);
                 Console.WriteLine("Autostart Task Installed: " + TaskbarInterop.IsAutostartTaskInstalled());
             }
@@ -242,8 +248,11 @@ namespace TempTray
                 CpuMinTempC = 41,
                 CpuMaxTempC = 64,
                 CpuLoadPercent = 18,
+                CpuLoadAvailable = true,
                 CpuPowerW = 34.2,
+                CpuPowerAvailable = true,
                 CpuClockGhz = 4.50,
+                CpuClockAvailable = true,
                 CpuCoreTempsC = new int[] { 46, 48, 45, 47, 44, 46, 45, 43 },
                 CpuTempHistory = new float[] { 42, 43, 45, 44, 46, 49, 51, 48, 47, 46, 45, 47, 50, 52, 55, 53, 50, 49, 48, 47, 46, 47, 48, 50, 49, 48, 47, 48, 49, 48 },
                 CpuLoadHistory = new float[] { 12, 16, 22, 19, 28, 36, 45, 31, 24, 21, 18, 25, 39, 52, 64, 48, 33, 27, 22, 19, 16, 20, 24, 29, 23, 19, 17, 21, 20, 18 },
@@ -255,12 +264,17 @@ namespace TempTray
                 GpuMinTempC = 47,
                 GpuMaxTempC = 69,
                 GpuLoadPercent = 9,
+                GpuLoadAvailable = true,
                 GpuVramUsedBytes = (ulong)(2.0 * 1024 * 1024 * 1024),
                 GpuVramTotalBytes = (ulong)(8.0 * 1024 * 1024 * 1024),
+                GpuVramAvailable = true,
+                GpuVramTotalAvailable = true,
                 GpuPowerW = 68.7,
+                GpuPowerAvailable = true,
                 GpuFanAvailable = true,
                 GpuFanPercent = 38,
                 GpuClockMhz = 1515,
+                GpuClockAvailable = true,
                 GpuTempHistory = new float[] { 49, 50, 51, 51, 52, 53, 54, 55, 56, 55, 54, 54, 53, 54, 55, 56, 57, 56, 55, 54, 54, 55, 55, 56, 55, 55, 54, 55, 55, 55 },
                 GpuLoadHistory = new float[] { 4, 5, 7, 6, 8, 12, 15, 11, 9, 7, 6, 8, 10, 14, 18, 12, 9, 8, 6, 5, 6, 7, 9, 11, 9, 8, 7, 9, 10, 9 }
             };
@@ -273,8 +287,11 @@ namespace TempTray
                 CpuMinTempC = 41,
                 CpuMaxTempC = 93,
                 CpuLoadPercent = 96,
+                CpuLoadAvailable = true,
                 CpuPowerW = 112.4,
+                CpuPowerAvailable = true,
                 CpuClockGhz = 4.60,
+                CpuClockAvailable = true,
                 CpuCoreTempsC = new int[] { 89, 91, 88, 90, 86, 89, 87, 85 },
                 PawnIoReady = true,
                 IsElevated = true,
@@ -284,12 +301,17 @@ namespace TempTray
                 GpuMinTempC = 47,
                 GpuMaxTempC = 79,
                 GpuLoadPercent = 99,
+                GpuLoadAvailable = true,
                 GpuVramUsedBytes = (ulong)(6.4 * 1024 * 1024 * 1024),
                 GpuVramTotalBytes = (ulong)(8.0 * 1024 * 1024 * 1024),
+                GpuVramAvailable = true,
+                GpuVramTotalAvailable = true,
                 GpuPowerW = 215.0,
+                GpuPowerAvailable = true,
                 GpuFanAvailable = true,
                 GpuFanPercent = 76,
-                GpuClockMhz = 1860
+                GpuClockMhz = 1860,
+                GpuClockAvailable = true
             };
 
             // Render a realistic simulated Windows 11 taskbar strip for each mode
@@ -319,12 +341,14 @@ namespace TempTray
             Loc.SetLanguage("ru");
             PopupWindow pop = new PopupWindow(cfg);
             UIElement popEl = pop.BuildPreviewElement(normal, cfg, false);
-            SaveElementPng(popEl, 368, 490, Path.Combine(outDir, "popup_dark.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
+            SaveElementPng(popEl, 408, 0, Path.Combine(outDir, "popup_dark.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
+            SaveElementPng(pop.BuildPreviewElement(normal,cfg,false,null,true),408,0,Path.Combine(outDir,"popup_graphs_ru.png"),Color.FromRgb(0x10,0x12,0x16),2.0);
 
             Loc.SetLanguage("en");
             PopupWindow popEn = new PopupWindow(cfg);
             UIElement popEnEl = popEn.BuildPreviewElement(normal, cfg, false);
-            SaveElementPng(popEnEl, 368, 490, Path.Combine(outDir, "popup_en.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
+            SaveElementPng(popEnEl, 408, 0, Path.Combine(outDir, "popup_en.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
+            SaveElementPng(popEn.BuildPreviewElement(normal,cfg,false,null,true),408,0,Path.Combine(outDir,"popup_graphs_en.png"),Color.FromRgb(0x10,0x12,0x16),2.0);
 
             // Popup non-admin preview
             Loc.SetLanguage("ru");
@@ -334,6 +358,7 @@ namespace TempTray
                 CpuTempAvailable = false,
                 CpuNeedsAdmin = true,
                 CpuLoadPercent = 12,
+                CpuLoadAvailable = true,
                 CpuStatusText = "Нужны права администратора",
                 GpuName = "RTX 2080",
                 GpuTempAvailable = true,
@@ -341,23 +366,28 @@ namespace TempTray
                 GpuMinTempC = 54,
                 GpuMaxTempC = 56,
                 GpuLoadPercent = 9,
+                GpuLoadAvailable = true,
                 GpuVramUsedBytes = (ulong)(2.0 * 1024 * 1024 * 1024),
                 GpuVramTotalBytes = (ulong)(8.0 * 1024 * 1024 * 1024),
+                GpuVramAvailable = true,
+                GpuVramTotalAvailable = true,
                 GpuPowerW = 68.7,
+                GpuPowerAvailable = true,
                 GpuFanAvailable = true,
                 GpuFanPercent = 38,
                 GpuClockMhz = 1515,
+                GpuClockAvailable = true,
                 GpuTempHistory = new float[] { 55, 55, 56, 55, 55, 54, 55 }
             };
             UIElement popNoAdmin = pop.BuildPreviewElement(noAdmin, cfg, false);
-            SaveElementPng(popNoAdmin, 368, 460, Path.Combine(outDir, "popup_noadmin.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
+            SaveElementPng(popNoAdmin, 408, 0, Path.Combine(outDir, "popup_noadmin.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
 
             UIElement supportEl = PopupWindow.BuildSupportDialogContent(false, null);
-            SaveElementPng(supportEl, 486, 520, Path.Combine(outDir, "support_dialog.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
+            SaveElementPng(supportEl, 486, 0, Path.Combine(outDir, "support_dialog.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
 
             Loc.SetLanguage("en");
             UIElement supportEnEl = PopupWindow.BuildSupportDialogContent(false, null);
-            SaveElementPng(supportEnEl, 486, 520, Path.Combine(outDir, "support_dialog_en.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
+            SaveElementPng(supportEnEl, 486, 0, Path.Combine(outDir, "support_dialog_en.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
 
             Loc.SetLanguage("ru");
             AppConfig pvColorCfg = new AppConfig();
@@ -369,7 +399,7 @@ namespace TempTray
             SaveElementPng(colorDlgEl, 376, 360, Path.Combine(outDir, "color_dialog.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
 
             UIElement popUpdEl = pop.BuildPreviewElement(normal, cfg, false, "v1.0.1");
-            SaveElementPng(popUpdEl, 368, 490, Path.Combine(outDir, "popup_update.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
+            SaveElementPng(popUpdEl, 408, 0, Path.Combine(outDir, "popup_update.png"), Color.FromRgb(0x10, 0x12, 0x16), 2.0);
 
             return 0;
         }
@@ -458,7 +488,9 @@ namespace TempTray
         private SensorSnapshot _latestSnap;
         private int _pollingFlag;
         private int _checkingUpdate;
+        private int _updatingFlag;
         private DateTime _lastUpdateCheckUtc = DateTime.MinValue;
+        private string _availableUpdateTag;
         private int _autostartBusy;
         private bool _autostartState;
         private bool _taskInstalled;
@@ -525,7 +557,7 @@ namespace TempTray
             });
 
             _pollTimer = new Timer(OnPollTick, null, _config.IntervalMs, _config.IntervalMs);
-            _updateTimer = new Timer(OnUpdateCheckTick, null, 10000, 60 * 60 * 1000);
+            _updateTimer = new Timer(OnUpdateCheckTick, null, 10000, 30 * 60 * 1000);
 
             _positionTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher);
             _positionTimer.Interval = TimeSpan.FromMilliseconds(150);
@@ -812,6 +844,11 @@ namespace TempTray
                 _popup.ClosePopup();
                 OpenCustomPillColorDialog();
             };
+            _popup.PortraitRequested += delegate
+            {
+                _popup.ClosePopup();
+                if (_widget != null && CustomPortrait.Choose(_widget)) _popup.RefreshPortrait();
+            };
             _popup.ToggleAutostartRequested += ToggleAutostart;
             _popup.ElevateRequested += RunElevatedSetupOrRelaunch;
             _popup.InstallPawnIoRequested += delegate
@@ -828,6 +865,7 @@ namespace TempTray
                 }
                 catch { }
             };
+            _popup.UpdateRequested += TriggerInPlaceUpdate;
             _popup.ExitRequested += ShutdownApp;
             _popup.IsVisibleChanged += delegate { if (_widget != null) _widget.SetPopupOpen(_popup.IsVisible); };
         }
@@ -883,18 +921,101 @@ namespace TempTray
                 string tag, url;
                 if (UpdateChecker.TryCheckLatest(out tag, out url))
                 {
-                    Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+                    if (!string.Equals(_availableUpdateTag, tag, StringComparison.Ordinal))
                     {
-                        if (_shuttingDown) return;
-                        if (_popup != null) _popup.SetAvailableUpdate(tag, url);
-                        if (_widget != null) _widget.SetAvailableUpdate(tag);
-                    }));
+                        _availableUpdateTag = tag;
+                        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+                        {
+                            if (_shuttingDown) return;
+                            if (_popup != null) _popup.SetAvailableUpdate(tag, url);
+                            if (_widget != null) _widget.SetAvailableUpdate(tag);
+                        }));
+                    }
+
+                    // Background checks only advertise a release. Installing and restarting
+                    // elevated code always requires an explicit user click.
                 }
             }
             finally
             {
                 Interlocked.Exchange(ref _checkingUpdate, 0);
             }
+        }
+
+        private void OpenOfficialRelease(string tag)
+        {
+            try { Process.Start(new ProcessStartInfo(UpdateChecker.ReleasePage(tag)) { UseShellExecute = true }); }
+            catch { }
+        }
+
+        private void TriggerInPlaceUpdate()
+        {
+            if (_shuttingDown) return;
+            if (Interlocked.Exchange(ref _updatingFlag, 1) == 1) return;
+            string requestedTag = _availableUpdateTag;
+            Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(delegate
+            {
+                if (_popup != null) _popup.SetUpdateInProgress(true);
+            }));
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                VerifiedUpdate update = null;
+                bool handedOff = false;
+                try
+                {
+                    string dlErr;
+                    if (!UpdateChecker.DownloadVerifiedUpdate(requestedTag, out update, out dlErr))
+                    {
+                        Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(delegate
+                        {
+                            if (_shuttingDown) return;
+                            MessageBox.Show(_popup,
+                                Loc.T("Безопасная установка из приложения недоступна. Открываю официальную страницу релиза; текущая версия останется запущенной.",
+                                      "Verified in-app installation is unavailable. Opening the official release page; the current version will remain running."),
+                                "TempTray", MessageBoxButton.OK, MessageBoxImage.Information);
+                            OpenOfficialRelease(requestedTag);
+                        }));
+                        return;
+                    }
+                    bool approved = update.TrustedPublisher;
+                    if (!approved)
+                    {
+                        // A GitHub digest proves integrity of the exact official repository asset,
+                        // but is not an independent publisher signature. Explicit consent, default No.
+                        Dispatcher.Invoke(new Action(delegate
+                        {
+                            if (_shuttingDown) return;
+                            string message = string.Format(Loc.T(
+                                "TempTray {0}: SHA-256 совпадает с официальным релизом GitHub, но подпись издателя не подтверждена.\n\nУстановка запустит новый файл с правами администратора.\nSHA-256: {1}\n\nУстановить обновление?",
+                                "TempTray {0}: SHA-256 matches the official GitHub release, but the publisher signature is not independently verified.\n\nInstalling will run the new file with administrator privileges.\nSHA-256: {1}\n\nInstall this update?"),
+                                update.Release.Tag, update.Release.Sha256);
+                            approved = MessageBox.Show(_popup, message, "TempTray", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+                        }));
+                    }
+                    if (!approved || _shuttingDown) return;
+                    string launchErr;
+                    if (UpdateChecker.LaunchSilentUpdateInstaller(update, approved, out launchErr))
+                    {
+                        handedOff = true;
+                        Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(ShutdownApp));
+                        return;
+                    }
+                    Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(delegate
+                    {
+                        if (!_shuttingDown) MessageBox.Show(_popup,
+                            Loc.T("Не удалось подготовить безопасную установку. Текущая версия останется запущенной.",
+                                  "Could not prepare a safe update. The current version will remain running."),
+                            "TempTray", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    }));
+                }
+                finally
+                {
+                    if (!handedOff) UpdateChecker.Discard(update);
+                    if (!handedOff) Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(delegate
+                    { if (!_shuttingDown && _popup != null) _popup.SetUpdateInProgress(false); }));
+                    if (!handedOff) Interlocked.Exchange(ref _updatingFlag, 0);
+                }
+            });
         }
 
         private void ResetMinMax()

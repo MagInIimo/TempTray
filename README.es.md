@@ -2,13 +2,18 @@
   <a href="README.md">English</a> | <a href="README.ru.md">Русский</a> | <b>Español</b> | <a href="README.pt-BR.md">Português (Brasil)</a>
 </p>
 
-# TempTray
+<h1 align="center">TempTray</h1>
+<p align="center"><b>Mantén tu hardware a la vista.</b></p>
+<p align="center"><b>v2.0.0</b> · Windows 10 / 11 (x64) · 7 languages · MIT</p>
+<p align="center"><a href="https://github.com/MagInIimo/TempTray/releases/tag/v2.0.0"><b>Descargar la versión</b></a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 Widget ligero y nativo de temperatura de **CPU** y **GPU** para la barra de tareas de **Windows 10 / 11**, con estilo Fluent Design.
 
 <p align="center">
-  <img src="docs/demo.gif" alt="TempTray demo" width="480" />
+  <img src="docs/popup_en.png" alt="Overview" width="350" />
+  <img src="docs/popup_graphs_en.png" alt="Graphs" width="350" />
 </p>
+<p align="center"><sub>Resumen y gráficos — datos de demostración</sub></p>
 
 ![TempTray en la barra de tareas (dos filas)](docs/widget_stacked.png)
 
@@ -16,11 +21,12 @@ Widget ligero y nativo de temperatura de **CPU** y **GPU** para la barra de tare
 
 ![TempTray en la barra de tareas (dos filas con iconos)](docs/widget_stacked_nolabels.png)
 
-![Panel de detalles de TempTray](docs/popup_en.png)
 
 <p align="center">
   <img src="docs/color_dialog.png" alt="Selector de color y fondo de TempTray" width="320" />
 </p>
+
+<p align="center"><img src="docs/support_dialog_en.png" alt="Panel de apoyo" width="430" /></p>
 
 ## Características
 
@@ -42,11 +48,12 @@ Widget ligero y nativo de temperatura de **CPU** y **GPU** para la barra de tare
   - Cálculo dinámico de ancho: nunca se recorta, ni siquiera a `100°`.
   - Ocultación y retorno instantáneos (`0 ms`) en juegos y vídeos a pantalla completa (YouTube en Firefox/Chrome, tecla `Win` / menú Inicio, comprobación física de la barra de tareas y `DWMWA_TRANSITIONS_FORCEDISABLED` sin parpadeos).
   - Fondo personalizable con selector de color Fluent (clic derecho → *Background*: transparente, sutil, oscuro, claro o `#HEX` propio + opacidad + borde).
-  - Panel desplegable (clic izquierdo) con doble gráfico en vivo (Temperatura °C + Uso %), mín./máx., núcleos / CCD, detección de PawnIO roto con botón de instalación en la tarjeta de CPU, controles segmentados, fuente `Display` nítida (`Ideal` en *Autostart*) y botón compacto `↑ Update` cuando hay una nueva versión en GitHub.
+  - Panel de detalles (clic izquierdo) con dos pestañas: Resumen para valores actuales, mín./máx. y núcleos/CCD; Gráficos para temperatura y carga. Los datos no disponibles no se muestran como ceros inventados. Cambio de altura suave y botones inferiores de igual tamaño.
+  - Imagen local opcional: clic derecho → Imagen del panel → Elegir / Restablecer. PNG, JPEG y WebP estático compatible se guardan localmente. Las actualizaciones se comprueban en segundo plano; ejecutar una actualización sin firma y con privilegios requiere autorización explícita.
   - Menú contextual (clic derecho) que se cierra al instante al hacer clic fuera, `Alt+Tab` o `Esc`.
   - **Inicio automático sin aviso de UAC**, sincronizado en ambos sentidos con el **Administrador de tareas → Aplicaciones de arranque**.
-- **Idiomas de la aplicación:** **English** y **Русский** (detección automática según Windows; se cambia desde clic derecho → *Language*).
-- **Un solo archivo:** ~289 KB `.exe`, funciona con `.NET Framework 4.8` incluido en Windows.
+- **Siete idiomas:** inglés, ruso, ucraniano, español, portugués brasileño, alemán y francés. Clic derecho → Idioma; detección automática de Windows.
+- **Ejecutable compacto:** un `.exe` con .NET Framework 4.8 o posterior. Los sensores de CPU pueden necesitar el controlador oficial PawnIO.
 
 ## Requisitos
 

@@ -664,7 +664,7 @@ namespace TempTray
 
             string updStr = string.IsNullOrEmpty(_availableUpdateTag)
                 ? ""
-                : ("\n" + Loc.T("Доступно обновление: " + _availableUpdateTag, "Update available: " + _availableUpdateTag));
+                : ("\n" + Loc.T("Доступно обновление: ", "Update available: ") + _availableUpdateTag);
 
             string tipText = "TempTray\n" + cpuStr + "\n" + gpuStr + updStr;
             if (_tooltipText != null)
@@ -1019,6 +1019,16 @@ namespace TempTray
             bgMenu.Items.Add(bgCustom);
             menu.Items.Add(bgMenu);
 
+            MenuItem imageMenu = MakeMenuItem(Loc.T("Картинка панели","Panel image","Зображення панелі"), false, false, _palette);
+            MenuItem imageChoose = MakeMenuItem(Loc.T("Выбрать картинку…","Choose image…","Вибрати зображення…"), false, false,_palette);
+            imageChoose.Click += delegate { Dispatcher.BeginInvoke(new Action(delegate { CustomPortrait.Choose(this); })); };
+            imageMenu.Items.Add(imageChoose);
+            MenuItem imageReset = MakeMenuItem(Loc.T("Сбросить картинку","Reset image","Скинути зображення"), false, false,_palette);
+            imageReset.IsEnabled=CustomPortrait.HasSavedImage;
+            imageReset.Click += delegate { Dispatcher.BeginInvoke(new Action(delegate { CustomPortrait.Reset(this); })); };
+            imageMenu.Items.Add(imageReset);
+            menu.Items.Add(imageMenu);
+
             MenuItem ivMenu = MakeMenuItem(Loc.T("Интервал обновления", "Refresh interval"), false, false, _palette);
             AddIntervalItem(ivMenu, Loc.T("1 секунда", "1 second"), 1000);
             AddIntervalItem(ivMenu, Loc.T("2 секунды", "2 seconds"), 2000);
@@ -1038,16 +1048,18 @@ namespace TempTray
             menu.Items.Add(posMenu);
 
             MenuItem langMenu = MakeMenuItem(Loc.T("Язык", "Language"), false, false, _palette);
-            string curLang = (_config.Language ?? "auto").ToLowerInvariant();
-            MenuItem lAuto = MakeMenuItem(Loc.T("Авто (как в Windows)", "Auto (Windows)"), true, curLang != "ru" && curLang != "en", _palette);
+            string curLang = Loc.NormalizeMode(_config.Language);
+            string[] supported=Loc.SupportedLanguages;
+            MenuItem lAuto = MakeMenuItem(Loc.T("Авто (как в Windows)", "Auto (Windows)"), true, Array.IndexOf(supported,curLang)<0, _palette);
             lAuto.Click += delegate { if (LanguageChanged != null) LanguageChanged("auto"); };
             langMenu.Items.Add(lAuto);
-            MenuItem lRu = MakeMenuItem("Русский", true, curLang == "ru", _palette);
-            lRu.Click += delegate { if (LanguageChanged != null) LanguageChanged("ru"); };
-            langMenu.Items.Add(lRu);
-            MenuItem lEn = MakeMenuItem("English", true, curLang == "en", _palette);
-            lEn.Click += delegate { if (LanguageChanged != null) LanguageChanged("en"); };
-            langMenu.Items.Add(lEn);
+            foreach (string code in supported)
+            {
+                string language=code;
+                MenuItem item=MakeMenuItem(Loc.GetLanguageName(language),true,curLang==language,_palette);
+                item.Click += delegate { if(LanguageChanged!=null) LanguageChanged(language); };
+                langMenu.Items.Add(item);
+            }
             menu.Items.Add(langMenu);
 
             MenuItem fsItem = MakeMenuItem(Loc.T("Скрывать в полноэкранном режиме", "Hide in fullscreen"), true, _config.HideInFullscreen, _palette);

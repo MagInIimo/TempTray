@@ -161,7 +161,7 @@ namespace TempTray
                     cfg.HistorySize = hs;
                 }
                 if (dict.ContainsKey("Language") && dict["Language"] != null)
-                    cfg.Language = Convert.ToString(dict["Language"]);
+                    cfg.Language = Loc.NormalizeMode(Convert.ToString(dict["Language"]));
             }
             catch
             {

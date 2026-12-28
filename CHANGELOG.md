@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.0.0 — 2026-12-28
+
+- Redesigned 408-DIP panel with aligned footer controls, an Overview tab for live CPU/GPU readings and a Graphs tab for meaningful temperature/load history. Anchored native resizing keeps the panel in place as content changes.
+- Stabilized the first visible frame and scrollbar visibility: Overview opens without a transient scrollbar, while smaller work areas retain real scrolling.
+- Optional locally stored custom panel picture, with a default icon and reset option. PNG, JPEG and supported static WebP inputs are bounded and normalized; the original picture is never distributed.
+- Support dialog now shares CodexTray's heart, typography, wallet cards and copy controls; all existing TempTray donation addresses are unchanged.
+- Seven UI languages: English, Russian, Ukrainian, Spanish, Brazilian Portuguese, German and French. The selected language is remembered.
+- Improved sensor validity, availability, stale data and backend recovery handling. Unavailable readings are not represented as invented zero or max values.
+- Periodic update checks with explicit user-controlled installation and verified release metadata. Unsigned elevated updates require explicit confirmation; driver installation remains a separate user action.
+- Added offline fixture checks and visual/native geometry validation while retaining the existing CodexTray-compatible docking protocol.
+
+## 1.0.8 — earlier local build (not a public release)
+- Background update check now runs every **30 minutes** (previously hourly).
+- True silent **in-place auto-update** instead of redirecting to GitHub: verifies PE header, product/company metadata, and newer `FileVersion`, preserves your autostart preference, updates `C:\Program Files\TempTray\`, cleans up the temp file, and restarts seamlessly (zero UAC prompt when installed & elevated).
+- Clicking **`↑ Update`** also runs the in-place updater directly (shows `↓ …` while downloading).
+
 ## 1.0.7
 - Live real-time pill background preview in **Widget background** dialog (switching presets, swatches, `#HEX`, opacity, or border updates the actual taskbar widget immediately; Cancel / `×` / `Esc` reverts).
 - Added the 5 preset tabs (`Clear | Glass | Dark | Light | Custom`) inside the background dialog.
@@ -38,6 +54,11 @@
 ---
 
 # Список изменений (по-русски)
+
+## 1.0.8
+- Фоновая перепроверка обновлений теперь выполняется каждые **30 минут** (раньше — раз в час).
+- Полноценное **автообновление на месте** вместо перенаправления на GitHub: скачивает свежий `TempTray.exe`, проверяет PE-заголовок, метаданные `TempTray`/`MagInIimo` и более новую версию, сохраняет настройку автозапуска, обновляет `C:\Program Files\TempTray\`, удаляет временный файл и перезапускается без окна UAC.
+- Нажатие на кнопку **`↑ Update`** также запускает автообновление напрямую (показывает `↓ …` во время загрузки).
 
 ## 1.0.7
 - Живое изменение фона виджета в реальном времени прямо в окне **«Фон виджета»** (переключение пресетов, цветов, `#HEX`, прозрачности и рамки сразу обновляет плашку на панели задач; при нажатии «Отмена», `×` или `Esc` всё откатывается обратно).

@@ -18,6 +18,7 @@ $csFiles = @(
     (Join-Path $src 'AssemblyInfo.cs'),
     (Join-Path $src 'Loc.cs'),
     (Join-Path $src 'Config.cs'),
+    (Join-Path $src 'CustomPortrait.cs'),
     (Join-Path $src 'GpuBackends.cs'),
     (Join-Path $src 'Sensors.cs'),
     (Join-Path $src 'TaskbarInterop.cs'),

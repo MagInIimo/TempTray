@@ -2,13 +2,18 @@
   <b>English</b> | <a href="README.ru.md">Русский</a> | <a href="README.es.md">Español</a> | <a href="README.pt-BR.md">Português (Brasil)</a>
 </p>
 
-# TempTray
+<h1 align="center">TempTray</h1>
+<p align="center"><b>Keep your hardware in sight.</b></p>
+<p align="center"><b>v2.0.0</b> · Windows 10 / 11 (x64) · 7 languages · MIT</p>
+<p align="center"><a href="https://github.com/MagInIimo/TempTray/releases/tag/v2.0.0"><b>Download the release</b></a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 Lightweight native **CPU** and **GPU** temperature monitor widget for the **Windows 10 / 11** taskbar, styled to match Fluent Design.
 
 <p align="center">
-  <img src="docs/demo.gif" alt="TempTray demo" width="480" />
+  <img src="docs/popup_en.png" alt="Overview" width="350" />
+  <img src="docs/popup_graphs_en.png" alt="Graphs" width="350" />
 </p>
+<p align="center"><sub>Overview and live graphs — synthetic demo data</sub></p>
 
 ![TempTray pill (two rows)](docs/widget_stacked.png)
 
@@ -16,11 +21,12 @@ Lightweight native **CPU** and **GPU** temperature monitor widget for the **Wind
 
 ![TempTray pill (two rows with icons)](docs/widget_stacked_nolabels.png)
 
-![TempTray details panel (English)](docs/popup_en.png)
 
 <p align="center">
   <img src="docs/color_dialog.png" alt="TempTray custom background picker" width="320" />
 </p>
+
+<p align="center"><img src="docs/support_dialog_en.png" alt="Support dialog" width="430" /></p>
 
 ## Features
 
@@ -42,11 +48,12 @@ Lightweight native **CPU** and **GPU** temperature monitor widget for the **Wind
   - Dynamic width measurement — zero clipping even at `100°`.
   - Instant `0 ms` hide/show in fullscreen games and videos (Firefox/Chrome YouTube, `Win` key / Start Menu, physical taskbar occlusion check, `DWMWA_TRANSITIONS_FORCEDISABLED` with no animation wobble).
   - Customizable pill background & Fluent color picker (RMB → *Background*: Transparent, Subtle, Dark, Light, or custom `#HEX` + opacity + border).
-  - Fluent details popup (LMB) with dual live sparklines (Temperature °C + Load %), session min/max, per-core / CCD temps, PawnIO integrity check with a one-click install button inside the CPU card, full-width segmented controls, crisp `Display` text (`Ideal` on the *Autostart* label), and a compact `↑ Update` button in the header when a newer GitHub release is available.
+  - Details panel (LMB) with two tabs: Overview for current readings, min/max and cores/CCD; Graphs for actual temperature and load history. Missing readings show unavailable, not invented zeros. The panel resizes smoothly around its anchor; Style, Autostart and Exit are equally sized.
+  - Optional local panel picture: right-click → Panel image → Choose image / Reset image. PNG, JPEG and supported static WebP are normalized and stored locally. Updates are checked periodically; installing an unsigned elevated update requires your explicit approval.
   - Dark/light Fluent context menu (RMB) that closes immediately on outside click, `Alt+Tab`, or `Esc`.
   - **Silent startup without UAC prompts**, integrated two-way with **Task Manager → Startup apps** (on-demand Task Scheduler `RunLevel: Highest`).
-- **Languages:** The app supports **English** and **Russian** (auto-detected from Windows, switchable live via RMB → *Language*).
-- **Tiny single file:** ~289 KB standalone `.exe`, runs on built-in `.NET Framework 4.8`, zero external dependencies.
+- **Seven languages:** English, Russian, Ukrainian, Spanish, Brazilian Portuguese, German and French. Change via right-click → Language; automatic detection follows Windows.
+- **Compact executable:** one `.exe` using .NET Framework 4.8 or newer. CPU sensors may require the separate official PawnIO driver.
 
 ## Requirements
 

@@ -25,8 +25,11 @@ namespace TempTray
         public int CpuTccOffsetC { get; set; }
         public bool IsAmdCpu { get; set; }
         public int[] CpuCoreTempsC { get; set; }
+        public bool CpuLoadAvailable { get; set; }
         public double CpuLoadPercent { get; set; }
+        public bool CpuPowerAvailable { get; set; }
         public double CpuPowerW { get; set; }
+        public bool CpuClockAvailable { get; set; }
         public double CpuClockGhz { get; set; }
         public string CpuStatusText { get; set; }
         public bool CpuNeedsAdmin { get; set; }
@@ -40,18 +43,27 @@ namespace TempTray
         public int GpuTempC { get; set; }
         public int GpuMinTempC { get; set; }
         public int GpuMaxTempC { get; set; }
+        public bool GpuLoadAvailable { get; set; }
         public uint GpuLoadPercent { get; set; }
+        public bool GpuMemLoadAvailable { get; set; }
         public uint GpuMemLoadPercent { get; set; }
+        public bool GpuVramAvailable { get; set; }
+        public bool GpuVramTotalAvailable { get; set; }
         public ulong GpuVramUsedBytes { get; set; }
         public ulong GpuVramTotalBytes { get; set; }
+        public bool GpuPowerAvailable { get; set; }
         public double GpuPowerW { get; set; }
         public bool GpuPowerPercentAvailable { get; set; }
         public double GpuPowerPercent { get; set; }
         public uint GpuFanPercent { get; set; }
         public bool GpuFanAvailable { get; set; }
+        public bool GpuClockAvailable { get; set; }
         public uint GpuClockMhz { get; set; }
+        public bool GpuMemClockAvailable { get; set; }
         public uint GpuMemClockMhz { get; set; }
         public string GpuStatusText { get; set; }
+        // Internal physical/backend identity; intentionally not a displayed model label.
+        internal string GpuIdentity { get; set; }
 
         // History
         public float[] CpuTempHistory { get; set; }
@@ -80,6 +92,45 @@ namespace TempTray
         }
     }
 
+    internal static class SensorValue
+    {
+        internal static bool IsFinite(double value) { return !double.IsNaN(value) && !double.IsInfinity(value); }
+        internal static bool IsTemperature(double value) { return IsFinite(value) && value > 0 && value <= 130; }
+        internal static bool IsPercent(double value) { return IsFinite(value) && value >= 0 && value <= 100; }
+        internal static bool IsClockMhz(double value) { return IsFinite(value) && value >= 0 && value <= 20000; }
+
+        internal static bool TryDecodeIntelDts(ulong raw,int verifiedTjMax,out int tempC)
+        {
+            tempC = 0;
+            if (verifiedTjMax < 60 || verifiedTjMax > 120 || (raw & (1UL << 31)) == 0) return false;
+            int delta=(int)((raw >> 16) & 0x7F), candidate=verifiedTjMax-delta;
+            if (delta == 127 || !IsTemperature(candidate)) return false;
+            tempC=candidate; return true;
+        }
+
+        internal static bool TryCpuLoad(ulong prevIdle,ulong prevKernel,ulong prevUser,ulong idle,ulong kernel,ulong user,out double pct)
+        {
+            pct=0;
+            if (idle<prevIdle || kernel<prevKernel || user<prevUser) return false;
+            ulong idleDelta=idle-prevIdle,kernelDelta=kernel-prevKernel,userDelta=user-prevUser;
+            if (ulong.MaxValue-kernelDelta<userDelta) return false;
+            ulong total=kernelDelta+userDelta;
+            if (total==0 || idleDelta>total) return false;
+            pct=(double)(total-idleDelta)*100.0/total; return IsPercent(pct);
+        }
+
+        internal static bool TryCounterPower(uint previous,uint current,double energyUnit,double elapsedSec,out double watts)
+        {
+            watts=0;
+            if (!IsFinite(energyUnit) || energyUnit<=0 || energyUnit>1 || !IsFinite(elapsedSec) || elapsedSec<0.25 || elapsedSec>30) return false;
+            // A rollback away from the rollover boundary is a reset, not enormous consumption.
+            if (current<previous && (previous<0xF0000000U || current>0x0FFFFFFFU)) return false;
+            double candidate=unchecked(current-previous)*energyUnit/elapsedSec;
+            if (!IsFinite(candidate) || candidate<0 || candidate>500) return false;
+            watts=candidate; return true;
+        }
+    }
+
     public sealed class HardwareMonitor : IDisposable
     {
         // Intel MSRs
@@ -104,7 +155,9 @@ namespace TempTray
 
         // GPU fallback backends (AMD Radeon ADL2 + Intel Arc/Iris/UHD IGCL)
         private IGpuReader _fallbackGpu;
-        private bool _fallbackGpuChecked;
+        private DateTime _nextFallbackGpuCheck = DateTime.MinValue;
+        private int _fallbackGpuFailures;
+        private string _lastGpuIdentity;
         private bool _useAmd10Module;
         private const int NVML_SUCCESS = 0;
         private const int NVML_TEMPERATURE_GPU = 0;
@@ -128,26 +181,27 @@ namespace TempTray
         private string _pawnIoError = "";
         private DateTime _lastPawnIoAttempt = DateTime.MinValue;
         private int _pawnIoRetryCount;
-        private int _tjMax = 100;
+        private int _tjMax;
         private int _tccOffset;
         private bool _tjMaxRead;
         private double _energyUnit;
         private bool _energyUnitRead;
         private uint _lastPkgEnergy;
         private DateTime _lastEnergyTime = DateTime.MinValue;
-        private double _lastCpuPowerW;
 
         // CPU Load state
         private ulong _prevIdle;
         private ulong _prevKernel;
         private ulong _prevUser;
         private bool _hasPrevTimes;
-        private double _lastCpuLoad;
 
         // NVML state
         private bool _nvmlInitialized;
         private IntPtr _nvmlDevice = IntPtr.Zero;
         private string _gpuName = "GPU";
+        private string _nvmlIdentity;
+        private bool _singleNvmlGpu;
+        private int _nvmlFailures;
         private string _nvmlError = "";
         private DateTime _lastNvmlAttempt = DateTime.MinValue;
 
@@ -256,6 +310,12 @@ namespace TempTray
         [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
         private static extern int nvmlDeviceGetHandleByIndex_v2(uint index, out IntPtr device);
 
+        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int nvmlDeviceGetCount_v2(out uint deviceCount);
+
+        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        private static extern int nvmlDeviceGetUUID(IntPtr device, StringBuilder uuid, uint length);
+
         [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         private static extern int nvmlDeviceGetName(IntPtr device, StringBuilder name, uint length);
 
@@ -311,6 +371,9 @@ namespace TempTray
         private bool TryReadNvapiPowerPercent(out double percent)
         {
             percent = 0;
+            // NVAPI and NVML can enumerate multiple boards in different order. Without a verified
+            // device mapping, never display the first NVAPI board's power for a different GPU.
+            if (!_singleNvmlGpu) return false;
             try
             {
                 if (!_nvapiReady)
@@ -333,7 +396,7 @@ namespace TempTray
                     NvApiEnumPhysicalGpusDelegate fnEnum = (NvApiEnumPhysicalGpusDelegate)Marshal.GetDelegateForFunctionPointer(pEnum, typeof(NvApiEnumPhysicalGpusDelegate));
                     IntPtr[] handles = new IntPtr[64];
                     int count;
-                    if (fnEnum(handles, out count) != 0 || count <= 0 || handles[0] == IntPtr.Zero)
+                    if (fnEnum(handles, out count) != 0 || count != 1 || handles[0] == IntPtr.Zero)
                         return false;
 
                     _nvapiGpuHandle = handles[0];
@@ -345,7 +408,7 @@ namespace TempTray
                 topo.Version = Marshal.SizeOf(typeof(NvPowerTopology)) | (1 << 16);
                 topo.Entries = new NvPowerTopologyEntry[4];
                 if (_nvapiGetPowerTopology(_nvapiGpuHandle, ref topo) != 0 || topo.Count == 0 || topo.Entries == null)
-                    return false;
+                { _nvapiReady=false; _lastNvapiAttempt=DateTime.UtcNow; return false; }
 
                 double gpuDomainPct = 0;
                 double boardDomainPct = 0;
@@ -401,7 +464,8 @@ namespace TempTray
             }
 
             // Prime CPU load counter
-            SampleCpuLoad();
+            double ignoredLoad;
+            SampleCpuLoad(out ignoredLoad);
 
             // Initialize backends
             TryInitPawnIo(true);
@@ -415,6 +479,8 @@ namespace TempTray
                 _historyCapacity = Math.Max(20, capacity);
                 while (_cpuHistory.Count > _historyCapacity) _cpuHistory.RemoveAt(0);
                 while (_gpuHistory.Count > _historyCapacity) _gpuHistory.RemoveAt(0);
+                while (_cpuLoadHistory.Count > _historyCapacity) _cpuLoadHistory.RemoveAt(0);
+                while (_gpuLoadHistory.Count > _historyCapacity) _gpuLoadHistory.RemoveAt(0);
             }
         }
 
@@ -464,7 +530,7 @@ namespace TempTray
             catch
             {
             }
-            return "Intel CPU";
+            return "CPU";
         }
 
         private static void ReadCpuIdentity(out string vendor, out int family, out int model)
@@ -498,8 +564,9 @@ namespace TempTray
             }
         }
 
-        private static string ShortenCpuName(string raw)
+        internal static string ShortenCpuName(string raw)
         {
+            if (string.IsNullOrWhiteSpace(raw)) return "CPU";
             string s = raw
                 .Replace("(R)", "")
                 .Replace("(TM)", "")
@@ -512,7 +579,7 @@ namespace TempTray
                 "",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             while (s.Contains("  ")) s = s.Replace("  ", " ");
-            return s.Trim();
+            return string.IsNullOrWhiteSpace(s) ? "CPU" : s.Trim();
         }
 
         private static int[] DetectPhysicalCoreLogicalIndices()
@@ -806,7 +873,7 @@ namespace TempTray
         private void TryInitNvml(bool force)
         {
             if (_nvmlInitialized && _nvmlDevice != IntPtr.Zero) return;
-            if (!force && (DateTime.UtcNow - _lastNvmlAttempt).TotalSeconds < 6.0) return;
+            if (!force && (DateTime.UtcNow - _lastNvmlAttempt).TotalSeconds < 15.0) return;
             _lastNvmlAttempt = DateTime.UtcNow;
 
             try
@@ -824,14 +891,25 @@ namespace TempTray
                 if (rc != NVML_SUCCESS || dev == IntPtr.Zero)
                 {
                     _nvmlError = "NVML handle: " + rc;
+                    ResetNvml();
                     return;
                 }
                 _nvmlDevice = dev;
+                _nvmlFailures=0;
+                _gpuName="NVIDIA GPU";
+                _nvmlIdentity="NVML:"+dev.ToInt64().ToString("X");
+                try { uint count; _singleNvmlGpu=nvmlDeviceGetCount_v2(out count)==NVML_SUCCESS && count==1; } catch { _singleNvmlGpu=false; }
+                try
+                {
+                    StringBuilder uuid=new StringBuilder(96);
+                    if (nvmlDeviceGetUUID(dev,uuid,(uint)uuid.Capacity)==NVML_SUCCESS && uuid.Length>0) _nvmlIdentity="NVML:"+uuid.ToString();
+                }
+                catch { }
 
                 StringBuilder sb = new StringBuilder(96);
                 if (nvmlDeviceGetName(dev, sb, (uint)sb.Capacity) == NVML_SUCCESS)
                 {
-                    _gpuName = sb.ToString().Replace("NVIDIA GeForce ", "RTX/GTX ").Replace("RTX/GTX RTX", "RTX").Replace("RTX/GTX GTX", "GTX").Trim();
+                    _gpuName = GpuNameHelper.Shorten(sb.ToString());
                 }
                 _nvmlError = "";
             }
@@ -842,40 +920,37 @@ namespace TempTray
             catch (Exception ex)
             {
                 _nvmlError = ex.Message;
+                ResetNvml();
             }
         }
 
-        private double SampleCpuLoad()
+        private void ResetNvml()
         {
+            if (_nvmlInitialized) { try { nvmlShutdown(); } catch { } }
+            _nvmlInitialized=false; _nvmlDevice=IntPtr.Zero;
+            _singleNvmlGpu=false; _nvapiReady=false; _nvapiTried=false;
+            _nvapiGpuHandle=IntPtr.Zero; _nvmlFailures=0;
+            _nvmlIdentity=null; _gpuName="GPU";
+        }
+
+        private bool SampleCpuLoad(out double pct)
+        {
+            pct=0;
             FILETIME idleFt, kernelFt, userFt;
             if (!GetSystemTimes(out idleFt, out kernelFt, out userFt))
-                return _lastCpuLoad;
+            { _hasPrevTimes=false; return false; }
 
             ulong idle = idleFt.ToUInt64();
             ulong kernel = kernelFt.ToUInt64();
             ulong user = userFt.ToUInt64();
 
-            if (_hasPrevTimes)
-            {
-                ulong idleDiff = idle - _prevIdle;
-                ulong kernelDiff = kernel - _prevKernel;
-                ulong userDiff = user - _prevUser;
-                ulong total = kernelDiff + userDiff;
-                if (total > 0)
-                {
-                    double busy = (double)(total - Math.Min(idleDiff, total));
-                    double pct = busy * 100.0 / (double)total;
-                    if (pct < 0) pct = 0;
-                    if (pct > 100) pct = 100;
-                    _lastCpuLoad = pct;
-                }
-            }
+            bool valid=_hasPrevTimes && SensorValue.TryCpuLoad(_prevIdle,_prevKernel,_prevUser,idle,kernel,user,out pct);
 
             _prevIdle = idle;
             _prevKernel = kernel;
             _prevUser = user;
             _hasPrevTimes = true;
-            return _lastCpuLoad;
+            return valid;
         }
 
         public SensorSnapshot Poll()
@@ -886,9 +961,10 @@ namespace TempTray
                 snap.Timestamp = DateTime.Now;
                 snap.CpuName = _cpuName;
                 snap.IsAmdCpu = _isAmdCpu;
-                snap.GpuName = _gpuName;
                 snap.IsElevated = _isElevated;
-                snap.CpuLoadPercent = SampleCpuLoad();
+                double cpuLoad;
+                snap.CpuLoadAvailable=SampleCpuLoad(out cpuLoad);
+                snap.CpuLoadPercent=cpuLoad;
 
                 // --- CPU via PawnIO (IntelMSR.bin or AMDFamily17.bin) ---
                 if (!_pawnIoLoaded) TryInitPawnIo(false);
@@ -911,10 +987,10 @@ namespace TempTray
                 else
                 {
                     snap.CpuTempAvailable = false;
-                    snap.CpuStatusText = _pawnIoError;
+                    snap.CpuStatusText = Loc.SensorDiagnostic(_pawnIoError);
                     snap.CpuNeedsAdmin = (!_isElevated && _pawnIoError.Contains("прав"));
                     snap.CpuNeedsPawnIo = (!snap.CpuNeedsAdmin && !SelfSetup.IsPawnIoPresent());
-                    snap.CpuDiagnostic = _pawnIoError;
+                    snap.CpuDiagnostic = Loc.SensorDiagnostic(_pawnIoError);
                 }
 
                 // --- GPU: NVIDIA (NVML) -> AMD Radeon (ADL2) -> Intel Arc/Iris/UHD (IGCL) ---
@@ -928,20 +1004,37 @@ namespace TempTray
                     EnsureFallbackGpuReader();
                     if (_fallbackGpu != null && _fallbackGpu.IsAvailable)
                     {
-                        if (!_fallbackGpu.Read(snap))
+                        bool readOk=false;
+                        try { readOk=_fallbackGpu.Read(snap); } catch { }
+                        if (!readOk)
                         {
                             snap.GpuTempAvailable = false;
-                            snap.GpuStatusText = _fallbackGpu.StatusLabel + " (err)";
+                            snap.GpuStatusText = _fallbackGpu.StatusLabel + Loc.T(" (ошибка)", " (error)");
+                            if (++_fallbackGpuFailures>=3)
+                            {
+                                try { _fallbackGpu.Dispose(); } catch { }
+                                _fallbackGpu=null; _fallbackGpuFailures=0;
+                                _nextFallbackGpuCheck=DateTime.UtcNow.AddSeconds(15);
+                            }
                         }
+                        else _fallbackGpuFailures=0;
                     }
                     else
                     {
                         snap.GpuTempAvailable = false;
-                        snap.GpuStatusText = "GPU датчик не найден (" + _nvmlError + ")";
+                        snap.GpuStatusText = Loc.T("GPU датчик не найден", "GPU sensor not found") + " (" + Loc.SensorDiagnostic(_nvmlError) + ")";
                     }
                 }
 
                 // Track Min/Max & history (temperatures + loads)
+                if (!SensorValue.IsTemperature(snap.CpuTempC)) snap.CpuTempAvailable=false;
+                if (!SensorValue.IsTemperature(snap.GpuTempC)) snap.GpuTempAvailable=false;
+                if (!string.IsNullOrEmpty(snap.GpuIdentity) && snap.GpuIdentity!=_lastGpuIdentity)
+                {
+                    _gpuMin=_gpuMax=-1;
+                    _gpuHistory.Clear(); _gpuLoadHistory.Clear();
+                    _lastGpuIdentity=snap.GpuIdentity;
+                }
                 if (snap.CpuTempAvailable)
                 {
                     if (_cpuMin < 0 || snap.CpuTempC < _cpuMin) _cpuMin = snap.CpuTempC;
@@ -949,7 +1042,9 @@ namespace TempTray
                     _cpuHistory.Add(snap.CpuTempC);
                     while (_cpuHistory.Count > _historyCapacity) _cpuHistory.RemoveAt(0);
                 }
-                _cpuLoadHistory.Add((float)Math.Max(0.0, Math.Min(100.0, snap.CpuLoadPercent)));
+                else _cpuHistory.Clear();
+                if (snap.CpuLoadAvailable) _cpuLoadHistory.Add((float)snap.CpuLoadPercent);
+                else _cpuLoadHistory.Clear();
                 while (_cpuLoadHistory.Count > _historyCapacity) _cpuLoadHistory.RemoveAt(0);
 
                 if (snap.GpuTempAvailable)
@@ -958,14 +1053,16 @@ namespace TempTray
                     if (_gpuMax < 0 || snap.GpuTempC > _gpuMax) _gpuMax = snap.GpuTempC;
                     _gpuHistory.Add(snap.GpuTempC);
                     while (_gpuHistory.Count > _historyCapacity) _gpuHistory.RemoveAt(0);
-                    _gpuLoadHistory.Add((float)Math.Max(0.0, Math.Min(100.0, (double)snap.GpuLoadPercent)));
-                    while (_gpuLoadHistory.Count > _historyCapacity) _gpuLoadHistory.RemoveAt(0);
                 }
+                else _gpuHistory.Clear();
+                if (snap.GpuLoadAvailable) _gpuLoadHistory.Add((float)snap.GpuLoadPercent);
+                else _gpuLoadHistory.Clear();
+                while (_gpuLoadHistory.Count > _historyCapacity) _gpuLoadHistory.RemoveAt(0);
 
                 snap.CpuMinTempC = _cpuMin;
                 snap.CpuMaxTempC = _cpuMax;
-                snap.GpuMinTempC = _gpuMin;
-                snap.GpuMaxTempC = _gpuMax;
+                snap.GpuMinTempC = string.IsNullOrEmpty(snap.GpuIdentity) ? -1 : _gpuMin;
+                snap.GpuMaxTempC = string.IsNullOrEmpty(snap.GpuIdentity) ? -1 : _gpuMax;
                 snap.CpuTempHistory = _cpuHistory.ToArray();
                 snap.CpuLoadHistory = _cpuLoadHistory.ToArray();
                 snap.GpuTempHistory = _gpuHistory.ToArray();
@@ -977,8 +1074,8 @@ namespace TempTray
 
         private void EnsureFallbackGpuReader()
         {
-            if (_fallbackGpuChecked) return;
-            _fallbackGpuChecked = true;
+            if (_fallbackGpu != null || DateTime.UtcNow < _nextFallbackGpuCheck) return;
+            _nextFallbackGpuCheck=DateTime.UtcNow.AddSeconds(30);
 
             try
             {
@@ -986,7 +1083,6 @@ namespace TempTray
                 if (amd.IsAvailable)
                 {
                     _fallbackGpu = amd;
-                    _gpuName = "";
                     return;
                 }
                 amd.Dispose();
@@ -999,7 +1095,6 @@ namespace TempTray
                 if (intel.IsAvailable)
                 {
                     _fallbackGpu = intel;
-                    _gpuName = "";
                     return;
                 }
                 intel.Dispose();
@@ -1048,12 +1143,11 @@ namespace TempTray
                         snap.CpuTempAvailable = true;
                         snap.CpuTempC = (int)Math.Round(t);
                         snap.CpuStatusText = "PawnIO • AMD Tctl";
-                        snap.CpuTjMaxC = 90;
                     }
                 }
                 else
                 {
-                    snap.CpuStatusText = string.Format("AMD F10 read err: 0x{0:X8}", hr);
+                    snap.CpuStatusText = string.Format(Loc.T("Ошибка чтения AMD F10: 0x{0:X8}", "AMD F10 read error: 0x{0:X8}"), hr);
                 }
             }
             catch (Exception ex)
@@ -1082,7 +1176,6 @@ namespace TempTray
             StringBuilder diag = new StringBuilder();
             try
             {
-                snap.CpuTjMaxC = 95;
                 uint rawTmp;
                 if (ReadSmn(AMD_SMN_THM_TCON_CUR_TMP, out rawTmp))
                 {
@@ -1128,7 +1221,7 @@ namespace TempTray
 
                 if (!snap.CpuTempAvailable)
                 {
-                    snap.CpuStatusText = "Не удалось прочитать датчик AMD SMN";
+                    snap.CpuStatusText = Loc.T("Не удалось прочитать датчик AMD SMN", "Could not read AMD SMN sensor");
                 }
 
                 // Package Power via AMD RAPL MSRs
@@ -1138,43 +1231,11 @@ namespace TempTray
                     if (ReadMsr(AMD_MSR_PWR_UNIT, out unitVal))
                     {
                         int esu = (int)((unitVal >> 8) & 0x1F);
-                        _energyUnit = 1.0 / (double)(1 << esu);
+                        _energyUnit = Math.Pow(2.0,-esu);
                         _energyUnitRead = true;
                     }
                 }
-                if (_energyUnitRead)
-                {
-                    ulong energyVal;
-                    if (ReadMsr(AMD_MSR_PKG_ENERGY_STAT, out energyVal))
-                    {
-                        uint energy = (uint)(energyVal & 0xFFFFFFFFUL);
-                        DateTime now = DateTime.UtcNow;
-                        if (_lastEnergyTime != DateTime.MinValue)
-                        {
-                            double dt = (now - _lastEnergyTime).TotalSeconds;
-                            if (dt >= 0.25 && dt <= 30.0)
-                            {
-                                uint deltaE = energy - _lastPkgEnergy;
-                                double watts = deltaE * _energyUnit / dt;
-                                if (watts >= 0.0 && watts <= 500.0)
-                                    _lastCpuPowerW = watts;
-                                _lastPkgEnergy = energy;
-                                _lastEnergyTime = now;
-                            }
-                            else if (dt > 30.0)
-                            {
-                                _lastPkgEnergy = energy;
-                                _lastEnergyTime = now;
-                            }
-                        }
-                        else
-                        {
-                            _lastPkgEnergy = energy;
-                            _lastEnergyTime = now;
-                        }
-                    }
-                }
-                snap.CpuPowerW = _lastCpuPowerW;
+                SamplePackagePower(snap,AMD_MSR_PKG_ENERGY_STAT);
 
                 // Clock speed via AMD P-state status MSR
                 ulong pstat;
@@ -1194,7 +1255,7 @@ namespace TempTray
                             ghz = (fid * 200.0 / dfs) / 1000.0;
                     }
                     if (ghz >= 0.4 && ghz <= 7.5)
-                        snap.CpuClockGhz = ghz;
+                    { snap.CpuClockGhz = ghz; snap.CpuClockAvailable=true; }
                 }
 
                 snap.CpuDiagnostic = diag.ToString().Trim();
@@ -1204,6 +1265,24 @@ namespace TempTray
                 snap.CpuTempAvailable = false;
                 snap.CpuStatusText = ex.Message;
             }
+        }
+
+        private void SamplePackagePower(SensorSnapshot snap,uint msr)
+        {
+            ulong energyVal;
+            if (!_energyUnitRead || !ReadMsr(msr,out energyVal)) { _lastEnergyTime=DateTime.MinValue; return; }
+            uint energy=(uint)(energyVal & 0xFFFFFFFFUL);
+            DateTime now=DateTime.UtcNow;
+            if (_lastEnergyTime!=DateTime.MinValue)
+            {
+                double elapsed=(now-_lastEnergyTime).TotalSeconds;
+                if (elapsed>=0 && elapsed<0.25) return;
+                double watts;
+                if (SensorValue.TryCounterPower(_lastPkgEnergy,energy,_energyUnit,elapsed,out watts))
+                { snap.CpuPowerAvailable=true; snap.CpuPowerW=watts; }
+            }
+            _lastPkgEnergy=energy;
+            _lastEnergyTime=now;
         }
 
         private void ReadCpuMsrMetrics(SensorSnapshot snap)
@@ -1228,22 +1307,18 @@ namespace TempTray
                     }
                 }
 
-                snap.CpuTjMaxC = _tjMax;
-                snap.CpuTccOffsetC = _tccOffset;
+                snap.CpuTjMaxC = _tjMaxRead ? _tjMax : 0;
+                snap.CpuTccOffsetC = _tjMaxRead ? _tccOffset : 0;
 
                 int pkgTemp = -1;
                 ulong pkgTherm;
-                if (ReadMsr(MSR_IA32_PACKAGE_THERM_STATUS, out pkgTherm))
+                if (_tjMaxRead && ReadMsr(MSR_IA32_PACKAGE_THERM_STATUS, out pkgTherm))
                 {
                     int delta = (int)((pkgTherm >> 16) & 0x7F);
                     bool validBit = ((pkgTherm >> 31) & 1UL) != 0;
                     diag.AppendFormat("0x1B1=0x{0:X16} delta={1} valid={2}; ", pkgTherm, delta, validBit);
-                    if (delta >= 0 && delta < 127)
-                    {
-                        int t = _tjMax - delta;
-                        if (t > 0 && t <= 125)
-                            pkgTemp = t;
-                    }
+                    int t;
+                    if (SensorValue.TryDecodeIntelDts(pkgTherm,snap.CpuTjMaxC,out t)) pkgTemp=t;
                 }
 
                 // Per-core temperatures
@@ -1253,18 +1328,13 @@ namespace TempTray
                 {
                     coreTemps[i] = -1;
                     ulong coreTherm;
-                    if (ReadMsrOnLogicalCore(_coreAffinityLogicalIndices[i], MSR_IA32_THERM_STATUS, out coreTherm))
+                    if (_tjMaxRead && ReadMsrOnLogicalCore(_coreAffinityLogicalIndices[i], MSR_IA32_THERM_STATUS, out coreTherm))
                     {
-                        bool valid = ((coreTherm >> 31) & 1UL) != 0;
-                        int delta = (int)((coreTherm >> 16) & 0x7F);
-                        if (valid && delta >= 0 && delta < 127)
+                        int t;
+                        if (SensorValue.TryDecodeIntelDts(coreTherm,snap.CpuTjMaxC,out t))
                         {
-                            int t = _tjMax - delta;
-                            if (t > 0 && t <= 125)
-                            {
-                                coreTemps[i] = t;
-                                if (t > maxCore) maxCore = t;
-                            }
+                            coreTemps[i] = t;
+                            if (t > maxCore) maxCore = t;
                         }
                     }
                 }
@@ -1281,7 +1351,7 @@ namespace TempTray
                 else
                 {
                     snap.CpuTempAvailable = false;
-                    snap.CpuStatusText = "Не удалось прочитать датчик DTS";
+                    snap.CpuStatusText = Loc.T("Не удалось прочитать датчик DTS", "Could not read DTS sensor");
                 }
 
                 // Package Power via RAPL
@@ -1291,44 +1361,11 @@ namespace TempTray
                     if (ReadMsr(MSR_RAPL_POWER_UNIT, out unitVal))
                     {
                         int esu = (int)((unitVal >> 8) & 0x1F);
-                        _energyUnit = 1.0 / (double)(1 << esu);
+                        _energyUnit = Math.Pow(2.0,-esu);
                         _energyUnitRead = true;
                     }
                 }
-                if (_energyUnitRead)
-                {
-                    ulong energyVal;
-                    if (ReadMsr(MSR_PKG_ENERGY_STATUS, out energyVal))
-                    {
-                        uint energy = (uint)(energyVal & 0xFFFFFFFFUL);
-                        DateTime now = DateTime.UtcNow;
-                        if (_lastEnergyTime != DateTime.MinValue)
-                        {
-                            double dt = (now - _lastEnergyTime).TotalSeconds;
-                            if (dt >= 0.25 && dt <= 30.0)
-                            {
-                                uint deltaE = energy - _lastPkgEnergy;
-                                double watts = deltaE * _energyUnit / dt;
-                                if (watts >= 0.0 && watts <= 500.0)
-                                    _lastCpuPowerW = watts;
-                                _lastPkgEnergy = energy;
-                                _lastEnergyTime = now;
-                            }
-                            else if (dt > 30.0)
-                            {
-                                // Reset baseline after sleep/resume
-                                _lastPkgEnergy = energy;
-                                _lastEnergyTime = now;
-                            }
-                        }
-                        else
-                        {
-                            _lastPkgEnergy = energy;
-                            _lastEnergyTime = now;
-                        }
-                    }
-                }
-                snap.CpuPowerW = _lastCpuPowerW;
+                SamplePackagePower(snap,MSR_PKG_ENERGY_STATUS);
 
                 // Clock speed (ratio * 100 MHz nominal BCLK)
                 ulong perfVal;
@@ -1336,7 +1373,7 @@ namespace TempTray
                 {
                     int ratio = (int)((perfVal >> 8) & 0xFF);
                     if (ratio >= 8 && ratio <= 70)
-                        snap.CpuClockGhz = ratio * 0.1;
+                    { snap.CpuClockGhz = ratio * 0.1; snap.CpuClockAvailable=true; }
                 }
 
                 snap.CpuDiagnostic = diag.ToString().Trim();
@@ -1350,75 +1387,95 @@ namespace TempTray
 
         private void ReadGpuNvmlMetrics(SensorSnapshot snap)
         {
+            snap.GpuName=_gpuName;
+            snap.GpuIdentity=_nvmlIdentity;
             try
             {
                 uint temp;
                 int rc = nvmlDeviceGetTemperature(_nvmlDevice, NVML_TEMPERATURE_GPU, out temp);
-                if (rc == NVML_SUCCESS && temp <= 130)
+                if (rc == NVML_SUCCESS && SensorValue.IsTemperature(temp))
                 {
                     snap.GpuTempAvailable = true;
                     snap.GpuTempC = (int)temp;
-                    snap.GpuStatusText = "NVML • Live";
+                    snap.GpuStatusText = Loc.T("NVML • Активно", "NVML • Live");
                 }
                 else
                 {
                     snap.GpuTempAvailable = false;
-                    snap.GpuStatusText = "NVML temp err: " + rc;
-                    // Driver reset recovery
-                    _nvmlDevice = IntPtr.Zero;
-                    _nvmlInitialized = false;
-                    try { nvmlShutdown(); } catch { }
-                    return;
+                    snap.GpuStatusText = Loc.T("Ошибка температуры NVML: ", "NVML temperature error: ") + rc;
                 }
-
+            }
+            catch { }
+            // Optional unsupported metrics must not invalidate an otherwise good temperature.
+            try
+            {
                 NvmlUtilization util;
                 if (nvmlDeviceGetUtilizationRates(_nvmlDevice, out util) == NVML_SUCCESS)
                 {
-                    snap.GpuLoadPercent = util.gpu;
-                    snap.GpuMemLoadPercent = util.memory;
+                    if (SensorValue.IsPercent(util.gpu)) { snap.GpuLoadPercent=util.gpu; snap.GpuLoadAvailable=true; }
+                    if (SensorValue.IsPercent(util.memory)) { snap.GpuMemLoadPercent=util.memory; snap.GpuMemLoadAvailable=true; }
                 }
-
+            }
+            catch { }
+            try
+            {
                 NvmlMemory mem;
-                if (nvmlDeviceGetMemoryInfo(_nvmlDevice, out mem) == NVML_SUCCESS)
+                if (nvmlDeviceGetMemoryInfo(_nvmlDevice, out mem) == NVML_SUCCESS && mem.total>0 && mem.total!=ulong.MaxValue)
                 {
-                    snap.GpuVramUsedBytes = mem.used;
                     snap.GpuVramTotalBytes = mem.total;
+                    snap.GpuVramTotalAvailable=true;
+                    if (mem.used<=mem.total) { snap.GpuVramAvailable=true; snap.GpuVramUsedBytes=mem.used; }
                 }
-
+            }
+            catch { }
+            try
+            {
                 uint powerMw;
-                if (nvmlDeviceGetPowerUsage(_nvmlDevice, out powerMw) == NVML_SUCCESS && powerMw > 100)
+                if (nvmlDeviceGetPowerUsage(_nvmlDevice, out powerMw) == NVML_SUCCESS && powerMw <= 1500000)
                 {
                     snap.GpuPowerW = powerMw / 1000.0;
+                    snap.GpuPowerAvailable=true;
                 }
-                else
-                {
-                    double tdpPct;
-                    if (TryReadNvapiPowerPercent(out tdpPct))
-                    {
-                        snap.GpuPowerPercentAvailable = true;
-                        snap.GpuPowerPercent = tdpPct;
-                    }
-                }
-
+            }
+            catch { }
+            if (!snap.GpuPowerAvailable)
+            {
+                double tdpPct;
+                if (TryReadNvapiPowerPercent(out tdpPct))
+                { snap.GpuPowerPercentAvailable=true; snap.GpuPowerPercent=tdpPct; }
+            }
+            try
+            {
                 uint fan;
-                if (nvmlDeviceGetFanSpeed(_nvmlDevice, out fan) == NVML_SUCCESS)
+                if (nvmlDeviceGetFanSpeed(_nvmlDevice, out fan) == NVML_SUCCESS && SensorValue.IsPercent(fan))
                 {
                     snap.GpuFanAvailable = true;
                     snap.GpuFanPercent = fan;
                 }
-
-                uint gfxClock;
-                if (nvmlDeviceGetClockInfo(_nvmlDevice, NVML_CLOCK_GRAPHICS, out gfxClock) == NVML_SUCCESS)
-                    snap.GpuClockMhz = gfxClock;
-
-                uint memClock;
-                if (nvmlDeviceGetClockInfo(_nvmlDevice, NVML_CLOCK_MEM, out memClock) == NVML_SUCCESS)
-                    snap.GpuMemClockMhz = memClock;
             }
-            catch (Exception ex)
+            catch { }
+            try
             {
-                snap.GpuTempAvailable = false;
-                snap.GpuStatusText = ex.Message;
+                uint gfxClock;
+                if (nvmlDeviceGetClockInfo(_nvmlDevice, NVML_CLOCK_GRAPHICS, out gfxClock) == NVML_SUCCESS && SensorValue.IsClockMhz(gfxClock))
+                { snap.GpuClockMhz=gfxClock; snap.GpuClockAvailable=true; }
+            }
+            catch { }
+            try
+            {
+                uint memClock;
+                if (nvmlDeviceGetClockInfo(_nvmlDevice, NVML_CLOCK_MEM, out memClock) == NVML_SUCCESS && SensorValue.IsClockMhz(memClock))
+                { snap.GpuMemClockMhz=memClock; snap.GpuMemClockAvailable=true; }
+            }
+            catch { }
+            if (snap.GpuTempAvailable || snap.GpuLoadAvailable || snap.GpuMemLoadAvailable || snap.GpuVramTotalAvailable ||
+                snap.GpuPowerAvailable || snap.GpuPowerPercentAvailable || snap.GpuFanAvailable || snap.GpuClockAvailable || snap.GpuMemClockAvailable)
+                _nvmlFailures=0;
+            else
+            {
+                if (string.IsNullOrEmpty(snap.GpuStatusText)) snap.GpuStatusText=Loc.T("GPU датчик не найден","GPU sensor not found");
+                if (++_nvmlFailures>=3)
+                { ResetNvml(); _lastNvmlAttempt=DateTime.UtcNow; }
             }
         }
 

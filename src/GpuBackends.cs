@@ -22,7 +22,7 @@ namespace TempTray
                 .Replace("AMD ", "")
                 .Replace("Intel ", "");
             while (s.Contains("  ")) s = s.Replace("  ", " ");
-            return s.Trim();
+            return string.IsNullOrWhiteSpace(s) ? "GPU" : s.Trim();
         }
     }
 
@@ -163,8 +163,14 @@ namespace TempTray
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate int Adl2MemInfoGetDelegate(IntPtr context, int iAdapterIndex, ref ADLMemoryInfo lpMemoryInfo);
 
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int Adl2VramUsageGetDelegate(IntPtr context, int iAdapterIndex, out int usageMb);
+
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern IntPtr LoadLibrary(string lpFileName);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool FreeLibrary(IntPtr hModule);
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Ansi)]
         private static extern IntPtr GetProcAddress(IntPtr hModule, string procName);
@@ -181,14 +187,16 @@ namespace TempTray
         private Adl2Od5ActivityGetDelegate _od5Activity;
         private Adl2Od5FanGetDelegate _od5Fan;
         private Adl2MemInfoGetDelegate _memInfo;
+        private Adl2VramUsageGetDelegate _vramUsage;
 
         private int _adapterIndex = -1;
         private string _gpuName = "AMD Radeon";
+        private string _gpuIdentity;
         private ulong _vramTotalBytes;
         private bool _available;
 
         public bool IsAvailable { get { return _available; } }
-        public string StatusLabel { get { return "ADL2 • Live"; } }
+        public string StatusLabel { get { return Loc.T("ADL2 • Активно", "ADL2 • Live"); } }
 
         public AmdAdlGpuReader()
         {
@@ -212,23 +220,28 @@ namespace TempTray
                 _od5Activity = GetFn<Adl2Od5ActivityGetDelegate>("ADL2_Overdrive5_CurrentActivity_Get");
                 _od5Fan = GetFn<Adl2Od5FanGetDelegate>("ADL2_Overdrive5_FanSpeed_Get");
                 _memInfo = GetFn<Adl2MemInfoGetDelegate>("ADL2_Adapter_MemoryInfo_Get");
+                _vramUsage = GetFn<Adl2VramUsageGetDelegate>("ADL2_Adapter_VRAMUsage_Get");
 
-                if (_create == null || _numAdapters == null || _adapterInfo == null) return;
+                if (_create == null || _destroy == null || _numAdapters == null || _adapterInfo == null) return;
                 if (_create(_mallocDelegate, 1, out _context) != ADL_OK || _context == IntPtr.Zero) return;
 
                 int count;
-                if (_numAdapters(_context, out count) != ADL_OK || count <= 0) return;
+                if (_numAdapters(_context, out count) != ADL_OK || count <= 0 || count > 128) return;
 
                 int structSize = Marshal.SizeOf(typeof(AdapterInfo));
                 int totalBytes = structSize * count;
                 IntPtr buf = Marshal.AllocHGlobal(totalBytes);
                 try
                 {
+                    // This buffer belongs to our process. Initialize size fields before the SDK fills it.
+                    Marshal.Copy(new byte[totalBytes],0,buf,totalBytes);
+                    for (int i=0;i<count;i++) Marshal.WriteInt32(buf,i*structSize,structSize);
                     if (_adapterInfo(_context, buf, totalBytes) != ADL_OK) return;
 
                     int bestIdx = -1;
                     int bestScore = -1;
                     string bestName = "AMD Radeon";
+                    string bestIdentity = null;
                     ulong bestVram = 0;
 
                     for (int i = 0; i < count; i++)
@@ -237,7 +250,9 @@ namespace TempTray
                             new IntPtr(buf.ToInt64() + i * structSize),
                             typeof(AdapterInfo));
 
-                        if (info.iVendorID != AMD_VENDOR_ID) continue;
+                        if (info.iVendorID != AMD_VENDOR_ID &&
+                            (info.strPNPString ?? "").IndexOf("VEN_1002",StringComparison.OrdinalIgnoreCase)<0 &&
+                            (info.strUDID ?? "").IndexOf("VEN_1002",StringComparison.OrdinalIgnoreCase)<0) continue;
                         if (info.iExist == 0 && info.iPresent == 0) continue;
 
                         int tempTest;
@@ -249,7 +264,7 @@ namespace TempTray
                             try
                             {
                                 ADLMemoryInfo mi = new ADLMemoryInfo();
-                                if (_memInfo(_context, info.iAdapterIndex, ref mi) == ADL_OK && mi.iMemorySize > 0)
+                                if (_memInfo(_context, info.iAdapterIndex, ref mi) == ADL_OK && mi.iMemorySize > 0 && mi.iMemorySize!=long.MaxValue)
                                     vram = (ulong)mi.iMemorySize;
                             }
                             catch { }
@@ -262,6 +277,7 @@ namespace TempTray
                             bestScore = score;
                             bestIdx = info.iAdapterIndex;
                             bestName = GpuNameHelper.Shorten(info.strAdapterName);
+                            bestIdentity = "ADL2:"+info.iBusNumber+":"+info.iDeviceNumber+":"+info.iFunctionNumber+":"+info.iAdapterIndex+":"+(info.strUDID ?? "");
                             bestVram = vram;
                         }
                     }
@@ -270,6 +286,7 @@ namespace TempTray
                     {
                         _adapterIndex = bestIdx;
                         _gpuName = bestName;
+                        _gpuIdentity = bestIdentity;
                         _vramTotalBytes = bestVram;
                         _available = true;
                     }
@@ -345,7 +362,22 @@ namespace TempTray
         {
             if (!_available || _adapterIndex < 0) return false;
             snap.GpuName = _gpuName;
+            snap.GpuIdentity = _gpuIdentity;
             snap.GpuVramTotalBytes = _vramTotalBytes;
+            snap.GpuVramTotalAvailable = _vramTotalBytes>0;
+            if (_vramUsage!=null && _vramTotalBytes>0)
+            {
+                try
+                {
+                    int mb;
+                    if (_vramUsage(_context,_adapterIndex,out mb)==ADL_OK && mb>=0)
+                    {
+                        ulong used=(ulong)mb*1024UL*1024UL;
+                        if (used<=_vramTotalBytes) { snap.GpuVramUsedBytes=used; snap.GpuVramAvailable=true; }
+                    }
+                }
+                catch { }
+            }
 
             bool gotTemp = false;
             if (_pmLogGet != null)
@@ -369,28 +401,27 @@ namespace TempTray
                                 break;
                             }
                         }
-                        if (log.sensors[ADL_PMLOG_INFO_ACTIVITY_GFX].supported != 0)
-                            snap.GpuLoadPercent = (uint)Math.Max(0, Math.Min(100, log.sensors[ADL_PMLOG_INFO_ACTIVITY_GFX].value));
-                        if (log.sensors[ADL_PMLOG_INFO_ACTIVITY_MEM].supported != 0)
-                            snap.GpuMemLoadPercent = (uint)Math.Max(0, Math.Min(100, log.sensors[ADL_PMLOG_INFO_ACTIVITY_MEM].value));
-                        if (log.sensors[ADL_PMLOG_FAN_PERCENTAGE].supported != 0)
+                        if (log.sensors[ADL_PMLOG_INFO_ACTIVITY_GFX].supported != 0 && SensorValue.IsPercent(log.sensors[ADL_PMLOG_INFO_ACTIVITY_GFX].value))
+                        { snap.GpuLoadPercent=(uint)log.sensors[ADL_PMLOG_INFO_ACTIVITY_GFX].value; snap.GpuLoadAvailable=true; }
+                        if (log.sensors[ADL_PMLOG_INFO_ACTIVITY_MEM].supported != 0 && SensorValue.IsPercent(log.sensors[ADL_PMLOG_INFO_ACTIVITY_MEM].value))
+                        { snap.GpuMemLoadPercent=(uint)log.sensors[ADL_PMLOG_INFO_ACTIVITY_MEM].value; snap.GpuMemLoadAvailable=true; }
+                        if (log.sensors[ADL_PMLOG_FAN_PERCENTAGE].supported != 0 && SensorValue.IsPercent(log.sensors[ADL_PMLOG_FAN_PERCENTAGE].value))
                         {
                             snap.GpuFanAvailable = true;
-                            snap.GpuFanPercent = (uint)Math.Max(0, Math.Min(100, log.sensors[ADL_PMLOG_FAN_PERCENTAGE].value));
+                            snap.GpuFanPercent = (uint)log.sensors[ADL_PMLOG_FAN_PERCENTAGE].value;
                         }
-                        if (log.sensors[ADL_PMLOG_CLK_GFXCLK].supported != 0 && log.sensors[ADL_PMLOG_CLK_GFXCLK].value > 0)
-                            snap.GpuClockMhz = (uint)log.sensors[ADL_PMLOG_CLK_GFXCLK].value;
-                        if (log.sensors[ADL_PMLOG_CLK_MEMCLK].supported != 0 && log.sensors[ADL_PMLOG_CLK_MEMCLK].value > 0)
-                            snap.GpuMemClockMhz = (uint)log.sensors[ADL_PMLOG_CLK_MEMCLK].value;
+                        if (log.sensors[ADL_PMLOG_CLK_GFXCLK].supported != 0 && SensorValue.IsClockMhz(log.sensors[ADL_PMLOG_CLK_GFXCLK].value))
+                        { snap.GpuClockMhz=(uint)log.sensors[ADL_PMLOG_CLK_GFXCLK].value; snap.GpuClockAvailable=true; }
+                        if (log.sensors[ADL_PMLOG_CLK_MEMCLK].supported != 0 && SensorValue.IsClockMhz(log.sensors[ADL_PMLOG_CLK_MEMCLK].value))
+                        { snap.GpuMemClockMhz=(uint)log.sensors[ADL_PMLOG_CLK_MEMCLK].value; snap.GpuMemClockAvailable=true; }
 
-                        int pwr = 0;
-                        if (log.sensors[ADL_PMLOG_ASIC_POWER].supported != 0 && log.sensors[ADL_PMLOG_ASIC_POWER].value > 0)
-                            pwr = log.sensors[ADL_PMLOG_ASIC_POWER].value;
-                        else if (log.sensors[ADL_PMLOG_BOARD_POWER].supported != 0 && log.sensors[ADL_PMLOG_BOARD_POWER].value > 0)
-                            pwr = log.sensors[ADL_PMLOG_BOARD_POWER].value;
-                        else if (log.sensors[ADL_PMLOG_GFX_POWER].supported != 0 && log.sensors[ADL_PMLOG_GFX_POWER].value > 0)
-                            pwr = log.sensors[ADL_PMLOG_GFX_POWER].value;
-                        if (pwr > 0 && pwr < 1000) snap.GpuPowerW = pwr;
+                        // Prefer the actual board sensor when available. Do not equate missing/invalid data with zero.
+                        foreach (int idx in new int[]{ADL_PMLOG_BOARD_POWER,ADL_PMLOG_ASIC_POWER,ADL_PMLOG_GFX_POWER})
+                        {
+                            ADLSingleSensorData power=log.sensors[idx];
+                            if (power.supported!=0 && power.value>=0 && power.value<=1500)
+                            { snap.GpuPowerAvailable=true; snap.GpuPowerW=power.value; break; }
+                        }
                     }
                 }
                 catch { }
@@ -416,7 +447,7 @@ namespace TempTray
                 }
                 catch { }
             }
-            if ((snap.GpuLoadPercent == 0 || snap.GpuClockMhz == 0) && _od5Activity != null)
+            if ((!snap.GpuLoadAvailable || !snap.GpuClockAvailable || !snap.GpuMemClockAvailable) && _od5Activity != null)
             {
                 try
                 {
@@ -424,12 +455,12 @@ namespace TempTray
                     act.iSize = Marshal.SizeOf(typeof(ADLPMActivity));
                     if (_od5Activity(_context, _adapterIndex, ref act) == ADL_OK)
                     {
-                        if (snap.GpuLoadPercent == 0 && act.iActivityPercent >= 0 && act.iActivityPercent <= 100)
-                            snap.GpuLoadPercent = (uint)act.iActivityPercent;
-                        if (snap.GpuClockMhz == 0 && act.iEngineClock > 0)
-                            snap.GpuClockMhz = (uint)(act.iEngineClock / 100);
-                        if (snap.GpuMemClockMhz == 0 && act.iMemoryClock > 0)
-                            snap.GpuMemClockMhz = (uint)(act.iMemoryClock / 100);
+                        if (!snap.GpuLoadAvailable && SensorValue.IsPercent(act.iActivityPercent))
+                        { snap.GpuLoadPercent=(uint)act.iActivityPercent; snap.GpuLoadAvailable=true; }
+                        if (!snap.GpuClockAvailable && SensorValue.IsClockMhz(act.iEngineClock / 100.0))
+                        { snap.GpuClockMhz=(uint)(act.iEngineClock/100); snap.GpuClockAvailable=true; }
+                        if (!snap.GpuMemClockAvailable && SensorValue.IsClockMhz(act.iMemoryClock / 100.0))
+                        { snap.GpuMemClockMhz=(uint)(act.iMemoryClock/100); snap.GpuMemClockAvailable=true; }
                     }
                 }
                 catch { }
@@ -450,7 +481,8 @@ namespace TempTray
                 catch { }
             }
 
-            if (gotTemp)
+            if (gotTemp || snap.GpuLoadAvailable || snap.GpuMemLoadAvailable || snap.GpuVramAvailable ||
+                snap.GpuPowerAvailable || snap.GpuFanAvailable || snap.GpuClockAvailable || snap.GpuMemClockAvailable)
             {
                 snap.GpuStatusText = StatusLabel;
                 return true;
@@ -466,6 +498,7 @@ namespace TempTray
                 _context = IntPtr.Zero;
             }
             _available = false;
+            if (_module!=IntPtr.Zero) { try { FreeLibrary(_module); } catch { } _module=IntPtr.Zero; }
         }
     }
 
@@ -624,6 +657,9 @@ namespace TempTray
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern IntPtr LoadLibrary(string lpFileName);
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool FreeLibrary(IntPtr hModule);
+
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Ansi)]
         private static extern IntPtr GetProcAddress(IntPtr hModule, string procName);
 
@@ -641,13 +677,13 @@ namespace TempTray
         private CtlFreqStateDelegate _freqState;
 
         private string _gpuName = "Intel GPU";
+        private string _gpuIdentity;
         private bool _available;
         private ulong _lastEnergy;
         private ulong _lastEnergyTs;
-        private double _lastWatts;
 
         public bool IsAvailable { get { return _available; } }
-        public string StatusLabel { get { return "IGCL • Live"; } }
+        public string StatusLabel { get { return Loc.T("IGCL • Активно", "IGCL • Live"); } }
 
         public IntelIgclGpuReader()
         {
@@ -682,7 +718,7 @@ namespace TempTray
                 CtlEnumFreqDelegate enumFreq = GetFn<CtlEnumFreqDelegate>("ctlEnumFrequencyDomains");
                 _freqState = GetFn<CtlFreqStateDelegate>("ctlFrequencyGetState");
 
-                if (init == null || enumDevs == null || enumTemp == null || _tempState == null) return;
+                if (init == null || _close == null || enumDevs == null || enumTemp == null || _tempState == null) return;
 
                 ctl_init_args_t args = new ctl_init_args_t();
                 args.Size = (uint)Marshal.SizeOf(typeof(ctl_init_args_t));
@@ -701,7 +737,7 @@ namespace TempTray
                 }
 
                 uint devCount = 0;
-                if (enumDevs(_apiHandle, ref devCount, null) != CTL_RESULT_SUCCESS || devCount == 0) return;
+                if (enumDevs(_apiHandle, ref devCount, null) != CTL_RESULT_SUCCESS || devCount == 0 || devCount > 128) return;
                 IntPtr[] devs = new IntPtr[devCount];
                 if (enumDevs(_apiHandle, ref devCount, devs) != CTL_RESULT_SUCCESS) return;
 
@@ -709,14 +745,16 @@ namespace TempTray
                 IntPtr bestTemp = IntPtr.Zero;
                 int bestScore = -1;
                 string bestName = "Intel GPU";
+                string bestIdentity = null;
 
-                for (int i = 0; i < devCount; i++)
+                for (int i = 0; i < devCount && i<devs.Length; i++)
                 {
                     IntPtr d = devs[i];
                     if (d == IntPtr.Zero) continue;
 
                     bool isDiscrete = false;
                     string dName = "Intel GPU";
+                    string identity="IGCL:"+d.ToInt64().ToString("X");
                     if (devProps != null)
                     {
                         ctl_device_adapter_properties_t props = new ctl_device_adapter_properties_t();
@@ -726,6 +764,7 @@ namespace TempTray
                         if (devProps(d, ref props) == CTL_RESULT_SUCCESS)
                         {
                             if (props.device_type != CTL_DEVICE_TYPE_GRAPHICS) continue;
+                            identity="IGCL:"+props.pci_vendor_id+":"+props.pci_device_id+":"+props.adapter_bdf.bus+":"+props.adapter_bdf.device+":"+props.adapter_bdf.function+":"+d.ToInt64().ToString("X");
                             isDiscrete = (props.graphics_adapter_properties & CTL_ADAPTER_PROPERTIES_FLAG_INTEGRATED) == 0;
                             if (!string.IsNullOrWhiteSpace(props.name))
                                 dName = GpuNameHelper.Shorten(props.name);
@@ -733,15 +772,15 @@ namespace TempTray
                     }
 
                     uint tCount = 0;
-                    if (enumTemp(d, ref tCount, null) != CTL_RESULT_SUCCESS || tCount == 0) continue;
+                    if (enumTemp(d, ref tCount, null) != CTL_RESULT_SUCCESS || tCount == 0 || tCount > 128) continue;
                     IntPtr[] tHandles = new IntPtr[tCount];
                     if (enumTemp(d, ref tCount, tHandles) != CTL_RESULT_SUCCESS) continue;
 
                     IntPtr chosenTemp = IntPtr.Zero;
-                    for (int t = 0; t < tCount; t++)
+                    for (int t = 0; t < tCount && t<tHandles.Length; t++)
                     {
                         double testC;
-                        if (_tempState(tHandles[t], out testC) != CTL_RESULT_SUCCESS || testC <= 0 || testC >= 130)
+                        if (_tempState(tHandles[t], out testC) != CTL_RESULT_SUCCESS || !SensorValue.IsTemperature(testC))
                             continue;
                         if (chosenTemp == IntPtr.Zero) chosenTemp = tHandles[t];
                         if (tempProps != null)
@@ -770,6 +809,7 @@ namespace TempTray
                         bestDev = d;
                         bestTemp = chosenTemp;
                         bestName = dName;
+                        bestIdentity = identity;
                     }
                 }
 
@@ -777,11 +817,12 @@ namespace TempTray
 
                 _tempHandle = bestTemp;
                 _gpuName = bestName;
+                _gpuIdentity = bestIdentity;
 
                 if (enumFan != null && _fanState != null)
                 {
                     uint c = 0;
-                    if (enumFan(bestDev, ref c, null) == CTL_RESULT_SUCCESS && c > 0)
+                    if (enumFan(bestDev, ref c, null) == CTL_RESULT_SUCCESS && c > 0 && c<=128)
                     {
                         IntPtr[] f = new IntPtr[c];
                         if (enumFan(bestDev, ref c, f) == CTL_RESULT_SUCCESS) _fanHandle = f[0];
@@ -790,7 +831,7 @@ namespace TempTray
                 if (enumPwr != null && _pwrEnergy != null)
                 {
                     uint c = 0;
-                    if (enumPwr(bestDev, ref c, null) == CTL_RESULT_SUCCESS && c > 0)
+                    if (enumPwr(bestDev, ref c, null) == CTL_RESULT_SUCCESS && c > 0 && c<=128)
                     {
                         IntPtr[] p = new IntPtr[c];
                         if (enumPwr(bestDev, ref c, p) == CTL_RESULT_SUCCESS) _pwrHandle = p[0];
@@ -799,7 +840,7 @@ namespace TempTray
                 if (enumFreq != null && _freqState != null)
                 {
                     uint c = 0;
-                    if (enumFreq(bestDev, ref c, null) == CTL_RESULT_SUCCESS && c > 0)
+                    if (enumFreq(bestDev, ref c, null) == CTL_RESULT_SUCCESS && c > 0 && c<=128)
                     {
                         IntPtr[] fq = new IntPtr[c];
                         if (enumFreq(bestDev, ref c, fq) == CTL_RESULT_SUCCESS) _freqHandle = fq[0];
@@ -818,14 +859,15 @@ namespace TempTray
         {
             if (!_available || _tempHandle == IntPtr.Zero) return false;
             snap.GpuName = _gpuName;
+            snap.GpuIdentity = _gpuIdentity;
 
-            double tempC;
-            if (_tempState(_tempHandle, out tempC) != CTL_RESULT_SUCCESS || tempC <= 0 || tempC >= 130)
-                return false;
-
-            snap.GpuTempAvailable = true;
-            snap.GpuTempC = (int)Math.Round(tempC);
-            snap.GpuStatusText = StatusLabel;
+            try
+            {
+                double tempC;
+                if (_tempState(_tempHandle,out tempC)==CTL_RESULT_SUCCESS && SensorValue.IsTemperature(tempC))
+                { snap.GpuTempAvailable=true; snap.GpuTempC=(int)Math.Round(tempC); }
+            }
+            catch { }
 
             if (_fanHandle != IntPtr.Zero && _fanState != null)
             {
@@ -856,15 +898,16 @@ namespace TempTray
                             if (dtSec >= 0.2 && dtSec <= 30.0)
                             {
                                 double w = (ec.energy - _lastEnergy) / 1000000.0 / dtSec;
-                                if (w >= 0 && w <= 700) _lastWatts = w;
+                                if (SensorValue.IsFinite(w) && w >= 0 && w <= 700)
+                                { snap.GpuPowerW=w; snap.GpuPowerAvailable=true; }
                             }
                         }
                         _lastEnergy = ec.energy;
                         _lastEnergyTs = ec.timestamp;
                     }
-                    snap.GpuPowerW = _lastWatts;
+                    else _lastEnergyTs=0;
                 }
-                catch { }
+                catch { _lastEnergyTs=0; }
             }
 
             if (_freqHandle != IntPtr.Zero && _freqState != null)
@@ -874,13 +917,15 @@ namespace TempTray
                     ctl_freq_state_t fs = new ctl_freq_state_t();
                     fs.Size = (uint)Marshal.SizeOf(typeof(ctl_freq_state_t));
                     fs.Version = 0;
-                    if (_freqState(_freqHandle, ref fs) == CTL_RESULT_SUCCESS && fs.actual > 0)
-                        snap.GpuClockMhz = (uint)Math.Round(fs.actual);
+                    if (_freqState(_freqHandle, ref fs) == CTL_RESULT_SUCCESS && SensorValue.IsClockMhz(fs.actual))
+                    { snap.GpuClockMhz = (uint)Math.Round(fs.actual); snap.GpuClockAvailable=true; }
                 }
                 catch { }
             }
 
-            return true;
+            bool gotMetric=snap.GpuTempAvailable || snap.GpuFanAvailable || snap.GpuPowerAvailable || snap.GpuClockAvailable;
+            if (gotMetric) snap.GpuStatusText=StatusLabel;
+            return gotMetric;
         }
 
         public void Dispose()
@@ -891,6 +936,7 @@ namespace TempTray
                 _apiHandle = IntPtr.Zero;
             }
             _available = false;
+            if (_module!=IntPtr.Zero) { try { FreeLibrary(_module); } catch { } _module=IntPtr.Zero; }
         }
     }
 }

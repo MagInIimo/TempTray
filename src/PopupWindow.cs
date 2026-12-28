@@ -1,9 +1,12 @@
 using System;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
@@ -19,6 +22,19 @@ namespace TempTray
         private bool _isLight;
 
         private Border _rootBorder;
+        private Border _overviewPage,_graphsPage;
+        private Button _overviewNav,_graphsNav;
+        private ScrollViewer _tabScroll;
+        private bool _graphsSelected;
+        private HwndSource _nativeSource;
+        private bool _nativeHeightAnchor;
+        private bool _nativeTopAnchor;
+        private int _nativeAnchorX,_nativeAnchorEdge,_panelResizeVersion;
+        private int _showLayoutVersion;
+        private Image _portraitImage;
+        private FrameworkElement _portraitFallback;
+        private ImageSource _portraitSource;
+        public bool GraphsTabSelected { get { return _graphsSelected; } }
         private TextBlock _statusBadgeText;
         private Ellipse _statusDot;
 
@@ -33,6 +49,7 @@ namespace TempTray
         private SparklineGraph _cpuChart;
         private SparklineGraph _cpuLoadChart;
         private TextBlock _cpuTempRangeText;
+        private TextBlock _cpuHistoryTitle,_gpuHistoryTitle;
         private Border _cpuAdminBanner;
         private TextBlock _cpuBannerText;
         private Button _cpuBannerBtn;
@@ -96,7 +113,9 @@ namespace TempTray
         public event Action ToggleAutostartRequested;
         public event Action ElevateRequested;
         public event Action InstallPawnIoRequested;
+        public event Action UpdateRequested;
         public event Action ExitRequested;
+        public event Action PortraitRequested;
 
         public PopupWindow(AppConfig config)
         {
@@ -106,7 +125,7 @@ namespace TempTray
             _snapshot = new SensorSnapshot();
             LastClosedUtc = DateTime.MinValue;
 
-            Title = "TempTray — Монитор температур";
+            Title = Loc.T("TempTray — Монитор температур","TempTray — Temperature Monitor");
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = Brushes.Transparent;
@@ -114,10 +133,10 @@ namespace TempTray
             Topmost = true;
             ResizeMode = ResizeMode.NoResize;
             SizeToContent = SizeToContent.Height;
-            Width = 368;
+            Width = 408;
             UseLayoutRounding = true;
             SnapsToDevicePixels = true;
-            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
             TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
 
             _myPid = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
@@ -127,6 +146,13 @@ namespace TempTray
             _dismissTimer.Tick += OnDismissTick;
 
             BuildUi();
+            SourceInitialized+=delegate
+            {
+                IntPtr hwnd=new WindowInteropHelper(this).Handle;
+                _nativeSource=HwndSource.FromHwnd(hwnd);
+                if(_nativeSource!=null)_nativeSource.AddHook(AnchorNativeHeight);
+                try { int disable=1;DwmSetWindowAttribute(hwnd,3,ref disable,sizeof(int)); } catch { }
+            };
 
             Activated += delegate
             {
@@ -153,7 +179,7 @@ namespace TempTray
 
             IsVisibleChanged += delegate
             {
-                if (!IsVisible) _dismissTimer.Stop();
+                if (!IsVisible) { _dismissTimer.Stop();if(_nativeHeightAnchor)FinishPanelResize(true); }
             };
 
             Closed += delegate
@@ -163,7 +189,7 @@ namespace TempTray
 
             SizeChanged += delegate
             {
-                if (!_suppressSizeReposition && IsVisible && _hasAnchor)
+                if (!_suppressSizeReposition && !_nativeHeightAnchor && IsVisible && _hasAnchor)
                 {
                     RepositionToAnchor();
                 }
@@ -245,6 +271,7 @@ namespace TempTray
             _lastAnchorWidgetDip = widgetDipRect;
             _lastWorkAreaDip = workAreaDip;
             _hasAnchor = true;
+            SetPanelWorkHeight(workAreaDip.Height);
             RepositionToAnchor();
         }
 
@@ -261,15 +288,30 @@ namespace TempTray
             ApplyUpdateBannerState();
         }
 
+        public void SetUpdateInProgress(bool inProgress)
+        {
+            if (_updateBtn == null) return;
+            _updateBtn.IsEnabled = !inProgress;
+            if (inProgress)
+            {
+                _updateBtn.Content = "↓ …";
+                _updateBtn.ToolTip = Loc.T("Скачивание и установка обновления…", "Downloading and installing update…");
+                _updateBtn.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                ApplyUpdateBannerState();
+            }
+        }
+
         private void ApplyUpdateBannerState()
         {
             if (_updateBtn == null) return;
             if (!string.IsNullOrEmpty(_availableUpdateTag))
             {
-                _updateBtn.Content = "↑ Update";
-                _updateBtn.ToolTip = Loc.T(
-                    "Доступна новая версия " + _availableUpdateTag + " — нажмите, чтобы скачать",
-                    "Update available: " + _availableUpdateTag + " — click to download");
+                _updateBtn.Content = Loc.T("↑ Обновить","↑ Update");
+                _updateBtn.ToolTip = string.Format(Loc.T("Доступна новая версия {0} — нажмите, чтобы обновить автоматически",
+                    "New version {0} available — click to download and install automatically"),_availableUpdateTag);
                 _updateBtn.Visibility = Visibility.Visible;
             }
             else
@@ -280,6 +322,7 @@ namespace TempTray
 
         public void RefreshLanguage()
         {
+            if(_nativeHeightAnchor)FinishPanelResize(true);
             Title = Loc.T("TempTray — Монитор температур", "TempTray — Temperature Monitor");
             BuildUi();
             UpdateSnapshot(_snapshot);
@@ -288,6 +331,7 @@ namespace TempTray
         public void SetTheme(bool isLight)
         {
             if (_isLight == isLight) return;
+            if(_nativeHeightAnchor)FinishPanelResize(true);
             _isLight = isLight;
             _palette = Palette.Create(isLight);
             BuildUi();
@@ -296,24 +340,51 @@ namespace TempTray
 
         public void ShowAboveAnchor(Rect widgetDipRect, Rect workAreaDip)
         {
+            RefreshPortrait();
+            ShowPreparedPopup(widgetDipRect,workAreaDip,true);
+        }
+
+        // The extra non-activating entry point is used by synthetic HWND tests.
+        internal void ShowPreparedPopup(Rect widgetDipRect,Rect workAreaDip,bool activate)
+        {
             _lastAnchorWidgetDip = widgetDipRect;
             _lastWorkAreaDip = workAreaDip;
             _hasAnchor = true;
-
-            // Instant crisp show WITHOUT software Opacity-fade on DropShadowEffect (eliminates stutter & jumping!).
+            int showVersion=++_showLayoutVersion;
             _suppressSizeReposition = true;
+            _openedUtc=DateTime.UtcNow;
             try
             {
+                // Never expose the previous ScrollViewer viewport or the first native
+                // layout pass. This is a one-frame reveal, not a software opacity fade.
+                Opacity=0;
+                SetPanelWorkHeight(workAreaDip.Height);
+                RefreshTabScrollPolicy();
                 UpdateLayout();
                 RepositionToAnchor();
-                Opacity = 1;
                 Show();
+                RefreshTabScrollPolicy();
+                UpdateLayout();
                 RepositionToAnchor();
             }
-            finally
+            catch
             {
                 _suppressSizeReposition = false;
+                throw;
             }
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(delegate
+            {
+                if(showVersion!=_showLayoutVersion)return;
+                try
+                {
+                    if(!IsVisible)return;
+                    RefreshTabScrollPolicy();UpdateLayout();RepositionToAnchor();
+                    Opacity=1;
+                }
+                finally { _suppressSizeReposition=false; }
+            }));
+
+            if(!activate)return;
 
             IntPtr myHwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
             if (myHwnd != IntPtr.Zero)
@@ -330,7 +401,7 @@ namespace TempTray
 
         private void RepositionToAnchor()
         {
-            if (!_hasAnchor) return;
+            if (!_hasAnchor||_nativeHeightAnchor) return;
 
             UIElement contentEl = Content as UIElement;
             double measuredH = 0;
@@ -345,24 +416,20 @@ namespace TempTray
             }
             if (measuredH < 100) measuredH = 520;
 
-            // 12px outer Grid margin holds the drop shadow; align the VISIBLE card edge cleanly.
-            const double shadowMargin = 12.0;
+            Rect bounds=ComputePopupBounds(_lastAnchorWidgetDip,_lastWorkAreaDip,Width,measuredH);
+            Left=bounds.Left;Top=bounds.Top;
+        }
 
-            double targetLeft = _lastAnchorWidgetDip.Right - Width + shadowMargin;
-            if (targetLeft + Width - shadowMargin > _lastWorkAreaDip.Right - 8)
-                targetLeft = _lastWorkAreaDip.Right - Width + shadowMargin - 8;
-            if (targetLeft + shadowMargin < _lastWorkAreaDip.Left + 8)
-                targetLeft = _lastWorkAreaDip.Left + 8 - shadowMargin;
-
-            double anchorBottom = Math.Min(_lastAnchorWidgetDip.Top, _lastWorkAreaDip.Bottom) - 8;
-            double visibleH = measuredH - shadowMargin * 2;
-            double targetTop = anchorBottom - visibleH - shadowMargin;
-
-            if (targetTop + shadowMargin < _lastWorkAreaDip.Top + 8)
-                targetTop = _lastWorkAreaDip.Top + 8 - shadowMargin;
-
-            Left = Math.Round(targetLeft);
-            Top = Math.Round(targetTop);
+        internal static Rect ComputePopupBounds(Rect widget,Rect work,double width,double height)
+        {
+            // The outer 12-DIP margin is for the transparent shadow, not the visible card.
+            const double shadow=12,gap=8;
+            double left=widget.Right-width+shadow;
+            left=Math.Max(work.Left+gap-shadow,Math.Min(work.Right-width+shadow-gap,left));
+            bool topTaskbar=widget.Top<work.Top;
+            double top=topTaskbar?Math.Max(widget.Bottom,work.Top)+gap-shadow:Math.Min(widget.Top,work.Bottom)-gap-height+shadow;
+            top=Math.Max(work.Top+gap-shadow,Math.Min(work.Bottom-height+shadow-gap,top));
+            return new Rect(Math.Round(left),Math.Round(top),width,height);
         }
 
         public UIElement BuildPreviewElement(SensorSnapshot snap, AppConfig cfg, bool isLight)
@@ -372,16 +439,206 @@ namespace TempTray
 
         public UIElement BuildPreviewElement(SensorSnapshot snap, AppConfig cfg, bool isLight, string previewUpdateTag)
         {
+            return BuildPreviewElement(snap,cfg,isLight,previewUpdateTag,false);
+        }
+
+        public UIElement BuildPreviewElement(SensorSnapshot snap, AppConfig cfg, bool isLight, string previewUpdateTag,bool graphs)
+        {
             PopupWindow tmp = new PopupWindow(cfg);
             tmp._isLight = isLight;
             tmp._palette = Palette.Create(isLight);
             tmp._autostartEnabled = true;
             tmp._availableUpdateTag = previewUpdateTag;
+            tmp._graphsSelected=graphs;
             tmp.BuildUi();
             tmp.UpdateSnapshot(snap);
             UIElement root = (UIElement)tmp.Content;
             tmp.Content = null;
             return root;
+        }
+
+        public void RefreshPortrait() { SetPreviewPortrait(CustomPortrait.Current()); }
+
+        public void SetPreviewPortrait(ImageSource source)
+        {
+            _portraitSource=source;ApplyPortrait();
+        }
+
+        private void ApplyPortrait()
+        {
+            if(_portraitImage==null||_portraitFallback==null)return;
+            _portraitImage.Source=_portraitSource;
+            _portraitImage.Visibility=_portraitSource==null?Visibility.Collapsed:Visibility.Visible;
+            _portraitFallback.Visibility=_portraitSource==null?Visibility.Visible:Visibility.Collapsed;
+        }
+
+        private void ApplyNavigation()
+        {
+            if(_overviewPage==null||_graphsPage==null)return;
+            _overviewPage.Visibility=_graphsSelected?Visibility.Collapsed:Visibility.Visible;
+            _graphsPage.Visibility=_graphsSelected?Visibility.Visible:Visibility.Collapsed;
+            ApplySegmentState(_overviewNav,!_graphsSelected);ApplySegmentState(_graphsNav,_graphsSelected);
+            Button selected=_graphsSelected?_graphsNav:_overviewNav;
+            selected.Background=Theme.FreezeBrush(_isLight?Color.FromArgb(0x20,0x02,0x84,0xC7):Color.FromArgb(0x25,0x38,0xBD,0xF8));
+            selected.BorderBrush=Theme.FreezeBrush(Color.FromArgb(0x48,0x38,0xBD,0xF8));
+        }
+
+        public void SelectGraphsTab(bool graphs)
+        {
+            if(_graphsSelected==graphs)return;
+            double previous=_tabScroll==null?0:_tabScroll.ActualHeight;
+            if(IsVisible&&!_suppressSizeReposition&&previous>1)StartNativeHeightAnchor();
+            _graphsSelected=graphs;ApplyNavigation();
+            if(_tabScroll!=null)
+            {
+                _tabScroll.ScrollToTop();
+                DependencyObject ancestor=_tabScroll;
+                while(ancestor!=null)
+                {
+                    UIElement element=ancestor as UIElement;if(element!=null)element.InvalidateMeasure();
+                    ancestor=VisualTreeHelper.GetParent(ancestor);
+                }
+                AnimatePanelHeight(previous);
+            }
+        }
+
+        private void SetPanelWorkHeight(double workHeight)
+        {
+            if(_tabScroll==null)return;
+            double cap=Math.Max(120,workHeight-220);
+            if(Math.Abs(_tabScroll.MaxHeight-cap)>0.5)
+            {
+                _tabScroll.MaxHeight=cap;RefreshTabScrollPolicy();
+            }
+        }
+
+        private double NaturalSelectedPageHeight()
+        {
+            Border page=_graphsSelected?_graphsPage:_overviewPage;
+            if(page==null||page.Child==null||_tabScroll==null)return 0;
+            double width=_tabScroll.ActualWidth;
+            if(width<20&&_rootBorder!=null)
+                width=_rootBorder.Width-_rootBorder.Padding.Left-_rootBorder.Padding.Right-_rootBorder.BorderThickness.Left-_rootBorder.BorderThickness.Right;
+            if(width<20)width=354;
+            // Measure the actual newly selected page, independently of any old
+            // ScrollViewer viewport or animated height. The page has no border/padding.
+            page.Child.InvalidateMeasure();page.Child.Measure(new Size(width,double.PositiveInfinity));
+            return page.Child.DesiredSize.Height;
+        }
+
+        private double RefreshTabScrollPolicy()
+        {
+            if(_tabScroll==null)return 0;
+            double desired=NaturalSelectedPageHeight();
+            // Hidden still permits wheel/keyboard scrolling; only a genuinely
+            // overflowing final page gets a visible scrollbar. No transient Auto state.
+            _tabScroll.VerticalScrollBarVisibility=desired>_tabScroll.MaxHeight+0.5?ScrollBarVisibility.Visible:ScrollBarVisibility.Hidden;
+            return desired;
+        }
+
+        private bool TaskbarIsAbove()
+        {
+            return _hasAnchor&&_lastAnchorWidgetDip.Top<_lastWorkAreaDip.Top;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeWindowPos
+        {
+            public IntPtr Hwnd,InsertAfter;
+            public int X,Y,Width,Height;
+            public uint Flags;
+        }
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int size);
+
+        private void StartNativeHeightAnchor()
+        {
+            if(_nativeHeightAnchor||_nativeSource==null||!IsVisible)return;
+            TaskbarInterop.RECT r;
+            if(!TaskbarInterop.GetWindowRect(_nativeSource.Handle,out r)||r.Bottom<=r.Top)return;
+            _nativeAnchorX=r.Left;_nativeTopAnchor=TaskbarIsAbove();
+            _nativeAnchorEdge=_nativeTopAnchor?r.Top:r.Bottom;_nativeHeightAnchor=true;
+        }
+
+        private IntPtr AnchorNativeHeight(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam,ref bool handled)
+        {
+            if(message!=0x0046||!_nativeHeightAnchor||lParam==IntPtr.Zero)return IntPtr.Zero;
+            NativeWindowPos p=(NativeWindowPos)Marshal.PtrToStructure(lParam,typeof(NativeWindowPos));
+            if((p.Flags&TaskbarInterop.SWP_NOSIZE)!=0||p.Height<=0)return IntPtr.Zero;
+            p.X=_nativeAnchorX;p.Y=_nativeTopAnchor?_nativeAnchorEdge:_nativeAnchorEdge-p.Height;
+            p.Flags&=~TaskbarInterop.SWP_NOMOVE;Marshal.StructureToPtr(p,lParam,false);return IntPtr.Zero;
+        }
+
+        private void ResetPanelAnimation()
+        {
+            _panelResizeVersion++;
+            if(_tabScroll==null)return;
+            _tabScroll.Height=double.NaN;_tabScroll.BeginAnimation(HeightProperty,null);
+        }
+
+        private void FinishPanelResize(bool immediately=false)
+        {
+            ResetPanelAnimation();if(!_nativeHeightAnchor)return;
+            int version=_panelResizeVersion;
+            Action done=delegate
+            {
+                if(version!=_panelResizeVersion||!_nativeHeightAnchor)return;
+                if(IsVisible)UpdateLayout();_nativeHeightAnchor=false;
+                if(IsVisible)RepositionToAnchor();
+            };
+            if(immediately)done();else Dispatcher.BeginInvoke(DispatcherPriority.Loaded,done);
+        }
+
+        private void AnimatePanelHeight(double previous)
+        {
+            ScrollViewer scroll=_tabScroll;
+            if(scroll==null)return;
+            double width=scroll.ViewportWidth>20?scroll.ViewportWidth:scroll.ActualWidth;
+            ResetPanelAnimation();
+            double desired=RefreshTabScrollPolicy();
+            if(!IsVisible||_suppressSizeReposition||width<20||previous<1){FinishPanelResize(true);return;}
+            StartNativeHeightAnchor();
+            double target=Math.Max(0,Math.Min(scroll.MaxHeight,desired));
+            double from=Math.Min(scroll.MaxHeight,previous);
+            if(Math.Abs(target-from)<1){FinishPanelResize();return;}
+            int version=_panelResizeVersion;scroll.Height=from;
+            DoubleAnimation animation=new DoubleAnimation(from,target,TimeSpan.FromMilliseconds(230))
+                { EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.HoldEnd };
+            animation.Completed+=delegate { if(_panelResizeVersion==version&&ReferenceEquals(_tabScroll,scroll))FinishPanelResize(); };
+            scroll.BeginAnimation(HeightProperty,animation,HandoffBehavior.SnapshotAndReplace);
+        }
+
+
+        private ResourceDictionary BuildThinScrollbarResources()
+        {
+            string trackHex=_isLight?"#10000000":"#14FFFFFF",thumbHex=_isLight?"#44000000":"#4DFFFFFF",hoverHex=_isLight?"#66000000":"#78FFFFFF";
+            string xaml="<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>"+
+                "<Style TargetType='{x:Type ScrollBar}'><Setter Property='Width' Value='5'/><Setter Property='MinWidth' Value='5'/><Setter Property='Margin' Value='4,0,1,0'/>"+
+                "<Setter Property='Template'><Setter.Value><ControlTemplate TargetType='{x:Type ScrollBar}'><Grid Background='Transparent'>"+
+                "<Border Width='3' HorizontalAlignment='Center' CornerRadius='1.5' Background='"+trackHex+"'/><Track x:Name='PART_Track' IsDirectionReversed='true'>"+
+                "<Track.DecreaseRepeatButton><RepeatButton Command='ScrollBar.PageUpCommand' Focusable='False' Opacity='0'/></Track.DecreaseRepeatButton>"+
+                "<Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Focusable='False' Opacity='0'/></Track.IncreaseRepeatButton>"+
+                "<Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType='{x:Type Thumb}'><Border x:Name='tb' CornerRadius='2.5' Background='"+thumbHex+"'/>"+
+                "<ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='tb' Property='Background' Value='"+hoverHex+"'/></Trigger></ControlTemplate.Triggers>"+
+                "</ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track></Grid></ControlTemplate></Setter.Value></Setter></Style></ResourceDictionary>";
+            return (ResourceDictionary)System.Windows.Markup.XamlReader.Parse(xaml);
+        }
+
+        private Border BuildHistoryCard(bool cpu)
+        {
+            Border card=BuildCardContainer();StackPanel body=new StackPanel();
+            TextBlock heading=new TextBlock { Text=cpu?"CPU":"GPU",FontFamily=Theme.DisplayFont,FontSize=14,FontWeight=FontWeights.SemiBold,
+                Foreground=Theme.FreezeBrush(_palette.ValueText),TextTrimming=TextTrimming.CharacterEllipsis };
+            FrameworkElement icon=cpu?Theme.CreateCpuIcon(18,Color.FromRgb(0x38,0xBD,0xF8)):Theme.CreateGpuIcon(23,Color.FromRgb(0x34,0xD3,0x99));
+            icon.Margin=new Thickness(0,0,7,0);icon.VerticalAlignment=VerticalAlignment.Center;
+            Grid titleGroup=new Grid();titleGroup.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+            titleGroup.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
+            titleGroup.Children.Add(icon);Grid.SetColumn(heading,1);titleGroup.Children.Add(heading);body.Children.Add(titleGroup);
+            if(cpu)_cpuHistoryTitle=heading;else _gpuHistoryTitle=heading;
+            TextBlock sub=MakeMetricText(Loc.T("Температура и нагрузка","Temperature & load"));sub.Margin=new Thickness(0,3,0,8);body.Children.Add(sub);
+            Grid history=cpu?BuildDualCharts(out _cpuChart,out _cpuTempRangeText,out _cpuLoadChart):BuildDualCharts(out _gpuChart,out _gpuTempRangeText,out _gpuLoadChart);
+            body.Children.Add(history);card.Child=body;return card;
         }
 
         private void BuildUi()
@@ -391,8 +648,8 @@ namespace TempTray
             outer.Margin = new Thickness(12);
 
             _rootBorder = new Border();
-            _rootBorder.Width = 344;
-            _rootBorder.CornerRadius = new CornerRadius(12);
+            _rootBorder.Width = 384;
+            _rootBorder.CornerRadius = new CornerRadius(16);
             _rootBorder.Background = Theme.FreezeBrush(_palette.PopupBg);
             _rootBorder.BorderBrush = Theme.FreezeBrush(_palette.PopupBorder);
             _rootBorder.BorderThickness = new Thickness(1);
@@ -417,19 +674,32 @@ namespace TempTray
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             TextBlock title = new TextBlock();
-            title.Text = Loc.T("Температура ПК", "PC Temperatures");
+            title.Text = "TempTray";
             title.FontFamily = Theme.DisplayFont;
-            title.FontSize = 14.5;
+            title.FontSize = 17;
             title.FontWeight = FontWeights.SemiBold;
             title.Foreground = Theme.FreezeBrush(_palette.ValueText);
             title.TextTrimming = TextTrimming.CharacterEllipsis;
             title.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(title, 0);
-            header.Children.Add(title);
+            Grid titleGroup=new Grid();
+            titleGroup.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
+            titleGroup.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
+            Border portrait=new Border { Width=27,Height=27,CornerRadius=new CornerRadius(7),
+                Background=Theme.FreezeBrush(_palette.CardBg),BorderBrush=Theme.FreezeBrush(_palette.CardBorder),BorderThickness=new Thickness(1),
+                Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center,Cursor=Cursors.Hand };
+            Grid portraitBody=new Grid { ClipToBounds=true,Clip=new RectangleGeometry(new Rect(0,0,25,25),6,6) };
+            _portraitImage=new Image { Stretch=Stretch.UniformToFill,Visibility=Visibility.Collapsed };
+            _portraitFallback=Theme.CreateCpuIcon(17,Theme.GetTempAccentColor(0,false,_config,_isLight));
+            _portraitFallback.HorizontalAlignment=HorizontalAlignment.Center;_portraitFallback.VerticalAlignment=VerticalAlignment.Center;
+            portraitBody.Children.Add(_portraitImage);portraitBody.Children.Add(_portraitFallback);portrait.Child=portraitBody;
+            portrait.ToolTip=Loc.T("Выбрать изображение","Choose image");
+            portrait.MouseLeftButtonUp+=delegate { if(PortraitRequested!=null)PortraitRequested(); };
+            titleGroup.Children.Add(portrait);Grid.SetColumn(title,1);titleGroup.Children.Add(title);
+            Grid.SetColumn(titleGroup,0);header.Children.Add(titleGroup);ApplyPortrait();
 
             // Compact header update pill (visible only when a newer GitHub release is available)
             _updateBtn = new Button();
-            _updateBtn.Content = "↑ Update";
+            _updateBtn.Content = Loc.T("↑ Обновить","↑ Update");
             _updateBtn.FontFamily = Theme.UiFont;
             _updateBtn.FontSize = 10.0;
             _updateBtn.FontWeight = FontWeights.SemiBold;
@@ -461,8 +731,15 @@ namespace TempTray
             _updateBtn.Template = uTpl;
             _updateBtn.Click += delegate
             {
-                ClosePopup();
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(UpdateChecker.LatestReleasePageUrl) { UseShellExecute = true }); } catch { }
+                if (UpdateRequested != null)
+                {
+                    UpdateRequested();
+                }
+                else
+                {
+                    ClosePopup();
+                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(UpdateChecker.LatestReleasePageUrl) { UseShellExecute = true }); } catch { }
+                }
             };
             Grid.SetColumn(_updateBtn, 1);
             header.Children.Add(_updateBtn);
@@ -477,12 +754,14 @@ namespace TempTray
             Grid.SetColumn(resetBtn, 2);
             header.Children.Add(resetBtn);
 
-            Button supportBtn = MakeSmallButton("♥");
+            Button supportBtn = MakeWalletCopyButton("♥",_palette,false,9);
             supportBtn.ToolTip = Loc.T("Поддержать проект", "Support project");
             supportBtn.Foreground = Theme.FreezeBrush(Color.FromRgb(0xF4, 0x72, 0xB6));
-            supportBtn.Padding = new Thickness(6, 2, 6, 2);
-            supportBtn.Margin = new Thickness(0, 0, 4, 0);
+            supportBtn.Padding = new Thickness(7, 2, 7, 2);
+            supportBtn.Margin = new Thickness(0, 0, 5, 0);
             supportBtn.FontSize = 11.5;
+            supportBtn.FontWeight=FontWeights.SemiBold;
+            TextOptions.SetTextFormattingMode(supportBtn,TextFormattingMode.Ideal);
             supportBtn.VerticalAlignment = VerticalAlignment.Center;
             supportBtn.Click += delegate
             {
@@ -514,28 +793,59 @@ namespace TempTray
             main.Children.Add(header);
             ApplyUpdateBannerState();
 
+            Border navTrack=new Border { Background=Theme.FreezeBrush(_isLight?Color.FromRgb(0xEE,0xF1,0xF6):Color.FromRgb(0x18,0x1A,0x20)),BorderBrush=Theme.FreezeBrush(_palette.CardBorder),
+                BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Padding=new Thickness(3),Margin=new Thickness(0,0,0,12) };
+            UniformGrid nav=new UniformGrid { Columns=2 };
+            _overviewNav=MakeSegmentButton(Loc.T("Обзор","Overview"),12,new Thickness(8,3,8,3));
+            _graphsNav=MakeSegmentButton(Loc.T("Графики","Charts"),12,new Thickness(8,3,8,3));
+            _overviewNav.Height=34;_graphsNav.Height=34;
+            _overviewNav.Click+=delegate { SelectGraphsTab(false); };_graphsNav.Click+=delegate { SelectGraphsTab(true); };
+            nav.Children.Add(_overviewNav);nav.Children.Add(_graphsNav);navTrack.Child=nav;main.Children.Add(navTrack);
+
+            StackPanel overview=new StackPanel();
             // CPU Card
             Border cpuCard = BuildCpuCard();
             cpuCard.Margin = new Thickness(0, 0, 0, 9);
-            main.Children.Add(cpuCard);
+            overview.Children.Add(cpuCard);
 
             // GPU Card
             Border gpuCard = BuildGpuCard();
-            gpuCard.Margin = new Thickness(0, 0, 0, 10);
-            main.Children.Add(gpuCard);
+            overview.Children.Add(gpuCard);
+
+            _overviewPage=new Border { Child=overview };
+            StackPanel charts=new StackPanel();
+            Border cpuHistory=BuildHistoryCard(true);cpuHistory.Margin=new Thickness(0,0,0,9);charts.Children.Add(cpuHistory);
+            charts.Children.Add(BuildHistoryCard(false));
+            _graphsPage=new Border { Child=charts };
+            StackPanel pages=new StackPanel();pages.Children.Add(_overviewPage);pages.Children.Add(_graphsPage);
+            _tabScroll=new ScrollViewer { Content=pages,MaxHeight=Math.Max(200,SystemParameters.WorkArea.Height-220),
+                VerticalScrollBarVisibility=ScrollBarVisibility.Hidden,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
+                Resources=BuildThinScrollbarResources() };
+            _tabScroll.ScrollChanged+=delegate
+            {
+                // Defensive fallback for unexpected runtime wrapping: if final extent
+                // exceeds the capped viewport, restore the necessary scroll indicator.
+                if(!_suppressSizeReposition&&!_nativeHeightAnchor&&_tabScroll.VerticalScrollBarVisibility==ScrollBarVisibility.Hidden&&
+                    _tabScroll.ActualHeight>=_tabScroll.MaxHeight-1&&_tabScroll.ExtentHeight>_tabScroll.ViewportHeight+1)
+                    _tabScroll.VerticalScrollBarVisibility=ScrollBarVisibility.Visible;
+            };
+            main.Children.Add(_tabScroll);
+            main.Children.Add(new Border { Height=1,Background=Theme.FreezeBrush(_palette.CardBorder),Margin=new Thickness(0,12,0,10) });
 
             // Footer toolbar
             main.Children.Add(BuildFooter());
 
             _rootBorder.Child = main;
+            ApplyNavigation();
             outer.Children.Add(_rootBorder);
             Content = outer;
+            RefreshTabScrollPolicy();
         }
 
         private Border BuildCardContainer()
         {
             Border b = new Border();
-            b.CornerRadius = new CornerRadius(9);
+            b.CornerRadius = new CornerRadius(11);
             b.Background = Theme.FreezeBrush(_palette.CardBg);
             b.BorderBrush = Theme.FreezeBrush(_palette.CardBorder);
             b.BorderThickness = new Thickness(1);
@@ -595,7 +905,7 @@ namespace TempTray
             };
             _cpuMinMaxText = new TextBlock
             {
-                Text = "мин —°  макс —°",
+                Text = Loc.T("мин","min")+" —°  "+Loc.T("макс","max")+" —°",
                 FontFamily = Theme.UiFont,
                 FontSize = 9.5,
                 Foreground = Theme.FreezeBrush(_palette.MutedText),
@@ -672,15 +982,10 @@ namespace TempTray
             metrics.Children.Add(_cpuClockText);
             sp.Children.Add(metrics);
 
-            // Side-by-side labeled charts: Temperature (°C) + Load (%)
-            Grid cpuCharts = BuildDualCharts(out _cpuChart, out _cpuTempRangeText, out _cpuLoadChart);
-            cpuCharts.Margin = new Thickness(0, 7, 0, 0);
-            sp.Children.Add(cpuCharts);
-
             // Per-core mini grid
             _cpuCoresHeader = new TextBlock
             {
-                Text = "ПО ЯДРАМ",
+                Text = Loc.T("ПО ЯДРАМ","CORES"),
                 FontFamily = Theme.UiFont,
                 FontSize = 9.0,
                 FontWeight = FontWeights.SemiBold,
@@ -750,7 +1055,7 @@ namespace TempTray
             };
             _gpuMinMaxText = new TextBlock
             {
-                Text = "мин —°  макс —°",
+                Text = Loc.T("мин","min")+" —°  "+Loc.T("макс","max")+" —°",
                 FontFamily = Theme.UiFont,
                 FontSize = 9.5,
                 Foreground = Theme.FreezeBrush(_palette.MutedText),
@@ -796,10 +1101,6 @@ namespace TempTray
             metrics2.Children.Add(_gpuVramText);
             metrics2.Children.Add(_gpuClockText);
             sp.Children.Add(metrics2);
-
-            Grid gpuCharts = BuildDualCharts(out _gpuChart, out _gpuTempRangeText, out _gpuLoadChart);
-            gpuCharts.Margin = new Thickness(0, 7, 0, 0);
-            sp.Children.Add(gpuCharts);
 
             card.Child = sp;
             return card;
@@ -853,11 +1154,11 @@ namespace TempTray
             // Row 2: exact CodexTray 3-button row (Style | Autostart | Exit)
             Grid r2 = new Grid();
             r2.Margin = new Thickness(0, 7, 0, 0);
-            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.12, GridUnitType.Star) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(7) });
-            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.22, GridUnitType.Star) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(7) });
-            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.76, GridUnitType.Star) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             _btnStyle = MakeActionButton("", false);
             _btnStyle.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -965,6 +1266,7 @@ namespace TempTray
             btn.Cursor = Cursors.Hand;
             btn.Height = 26;
             btn.HorizontalAlignment = HorizontalAlignment.Stretch;
+            btn.HorizontalContentAlignment=HorizontalAlignment.Center;btn.VerticalContentAlignment=VerticalAlignment.Center;
             btn.Tag = "off";
 
             ControlTemplate tpl = new ControlTemplate(typeof(Button));
@@ -979,6 +1281,7 @@ namespace TempTray
             FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
             cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
             cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            cp.SetValue(UIElement.RenderTransformProperty,new TranslateTransform(0,-1));
             bd.AppendChild(cp);
             tpl.VisualTree = bd;
 
@@ -1006,6 +1309,7 @@ namespace TempTray
             btn.Padding = new Thickness(6, 0, 6, 0);
             btn.Height = 32;
             btn.Cursor = Cursors.Hand;
+            btn.HorizontalContentAlignment=HorizontalAlignment.Center;btn.VerticalContentAlignment=VerticalAlignment.Center;
 
             ControlTemplate tpl = new ControlTemplate(typeof(Button));
             FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
@@ -1019,6 +1323,7 @@ namespace TempTray
             FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
             cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
             cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            cp.SetValue(UIElement.RenderTransformProperty,new TranslateTransform(0,-1));
             bd.AppendChild(cp);
             tpl.VisualTree = bd;
 
@@ -1096,7 +1401,7 @@ namespace TempTray
             tempBox.CornerRadius = new CornerRadius(5);
             tempBox.Background = Theme.FreezeBrush(_palette.BarTrack);
             tempBox.Padding = new Thickness(0, 2, 0, 2);
-            tempChart = new SparklineGraph { Height = 38 };
+            tempChart = new SparklineGraph { Height = 68 };
             tempBox.Child = tempChart;
             left.Children.Add(tempBox);
             Grid.SetColumn(left, 0);
@@ -1131,7 +1436,7 @@ namespace TempTray
             loadBox.CornerRadius = new CornerRadius(5);
             loadBox.Background = Theme.FreezeBrush(_palette.BarTrack);
             loadBox.Padding = new Thickness(0, 2, 0, 2);
-            loadChart = new SparklineGraph { Height = 38 };
+            loadChart = new SparklineGraph { Height = 68 };
             loadBox.Child = loadChart;
             right.Children.Add(loadBox);
             Grid.SetColumn(right, 2);
@@ -1269,13 +1574,22 @@ namespace TempTray
 
         public void UpdateSnapshot(SensorSnapshot snap)
         {
-            _snapshot = snap ?? new SensorSnapshot();
+            SensorSnapshot next=snap??new SensorSnapshot();
+            double previousPanelHeight=_tabScroll==null?0:_tabScroll.ActualHeight;
+            bool nextBanner=!next.CpuTempAvailable&&(next.CpuNeedsAdmin||next.CpuNeedsPawnIo);
+            int nextCores=next.CpuTempAvailable&&next.CpuCoreTempsC!=null?next.CpuCoreTempsC.Length:0;
+            bool layoutChanges=!_graphsSelected&&_cpuAdminBanner!=null&&_cpuCoresGrid!=null&&
+                ((_cpuAdminBanner.Visibility==Visibility.Visible)!=nextBanner || (nextBanner&&_bannerIsPawnIo!=(!next.CpuNeedsAdmin&&next.CpuNeedsPawnIo)) ||
+                 (_cpuCoresGrid.Visibility==Visibility.Visible?_cpuCoresGrid.Children.Count:0)!=nextCores);
+            bool animateLayout=layoutChanges&&IsVisible&&!_suppressSizeReposition&&previousPanelHeight>1;
+            if(animateLayout)StartNativeHeightAnchor();
+            _snapshot=next;
 
             // Header badge
             if (_snapshot.PawnIoReady && _snapshot.CpuTempAvailable)
             {
                 _statusDot.Fill = Theme.FreezeBrush(Color.FromRgb(0x34, 0xD3, 0x99));
-                _statusBadgeText.Text = "PawnIO • Live";
+                _statusBadgeText.Text = Loc.T("PawnIO • Активно","PawnIO • Live");
             }
             else if (_snapshot.GpuTempAvailable)
             {
@@ -1310,6 +1624,8 @@ namespace TempTray
 
             Color cpuAccent = Theme.GetTempAccentColor(_snapshot.CpuTempC, _snapshot.CpuTempAvailable, _config, _isLight);
             _cpuNameText.Text = string.IsNullOrEmpty(_snapshot.CpuName) ? "CPU" : _snapshot.CpuName;
+            _cpuNameText.ToolTip=_cpuNameText.Text;
+            if(_cpuHistoryTitle!=null){_cpuHistoryTitle.Text=_cpuNameText.Text;_cpuHistoryTitle.ToolTip=_cpuNameText.Text;}
             _cpuTempText.Text = Theme.FormatTemp(_snapshot.CpuTempC, _snapshot.CpuTempAvailable, true);
             _cpuTempText.Foreground = Theme.FreezeBrush(Theme.GetTempTextColor(_snapshot.CpuTempC, _snapshot.CpuTempAvailable, _config, _palette));
             _cpuMinMaxText.Text = string.Format("{0} {1}  {2} {3}",
@@ -1318,13 +1634,14 @@ namespace TempTray
                 maxLbl,
                 _snapshot.CpuMaxTempC >= 0 ? (_snapshot.CpuMaxTempC + "°") : "—°");
 
-            _cpuLoadBar.Value = Math.Max(0, Math.Min(100, _snapshot.CpuLoadPercent));
+            _cpuLoadBar.Value = _snapshot.CpuLoadAvailable?Math.Max(0, Math.Min(100, _snapshot.CpuLoadPercent)):0;
+            _cpuLoadBar.Opacity=_snapshot.CpuLoadAvailable?1:0.45;
             _cpuLoadBar.Foreground = Theme.FreezeBrush(cpuAccent);
-            _cpuLoadText.Text = string.Format("{0} {1:0}%", loadLbl, _snapshot.CpuLoadPercent);
-            _cpuPowerText.Text = _snapshot.CpuPowerW > 0.1
+            _cpuLoadText.Text = _snapshot.CpuLoadAvailable?string.Format("{0} {1:0}%", loadLbl, _snapshot.CpuLoadPercent):loadLbl+" —";
+            _cpuPowerText.Text = _snapshot.CpuPowerAvailable
                 ? string.Format(CultureInfo.InvariantCulture, "{0:0.0} {1}", _snapshot.CpuPowerW, wattLbl)
                 : ("— " + wattLbl);
-            _cpuClockText.Text = _snapshot.CpuClockGhz > 0.1
+            _cpuClockText.Text = _snapshot.CpuClockAvailable
                 ? string.Format(CultureInfo.InvariantCulture, "{0:0.00} {1}", _snapshot.CpuClockGhz, ghzLbl)
                 : ("— " + ghzLbl);
 
@@ -1423,6 +1740,8 @@ namespace TempTray
             // GPU
             Color gpuAccent = Theme.GetTempAccentColor(_snapshot.GpuTempC, _snapshot.GpuTempAvailable, _config, _isLight);
             _gpuNameText.Text = string.IsNullOrEmpty(_snapshot.GpuName) ? "GPU" : _snapshot.GpuName;
+            _gpuNameText.ToolTip=_gpuNameText.Text;
+            if(_gpuHistoryTitle!=null){_gpuHistoryTitle.Text=_gpuNameText.Text;_gpuHistoryTitle.ToolTip=_gpuNameText.Text;}
             _gpuTempText.Text = Theme.FormatTemp(_snapshot.GpuTempC, _snapshot.GpuTempAvailable, true);
             _gpuTempText.Foreground = Theme.FreezeBrush(Theme.GetTempTextColor(_snapshot.GpuTempC, _snapshot.GpuTempAvailable, _config, _palette));
             _gpuMinMaxText.Text = string.Format("{0} {1}  {2} {3}",
@@ -1431,10 +1750,11 @@ namespace TempTray
                 maxLbl,
                 _snapshot.GpuMaxTempC >= 0 ? (_snapshot.GpuMaxTempC + "°") : "—°");
 
-            _gpuLoadBar.Value = Math.Max(0, Math.Min(100, _snapshot.GpuLoadPercent));
+            _gpuLoadBar.Value = _snapshot.GpuLoadAvailable?Math.Max(0, Math.Min(100, _snapshot.GpuLoadPercent)):0;
+            _gpuLoadBar.Opacity=_snapshot.GpuLoadAvailable?1:0.45;
             _gpuLoadBar.Foreground = Theme.FreezeBrush(gpuAccent);
-            _gpuLoadText.Text = string.Format("{0} {1}%", loadLbl, _snapshot.GpuLoadPercent);
-            if (_snapshot.GpuPowerW > 0.1)
+            _gpuLoadText.Text = _snapshot.GpuLoadAvailable?string.Format("{0} {1}%", loadLbl, _snapshot.GpuLoadPercent):loadLbl+" —";
+            if (_snapshot.GpuPowerAvailable)
             {
                 _gpuPowerText.Text = string.Format(CultureInfo.InvariantCulture, "{0:0} {1}", _snapshot.GpuPowerW, wattLbl);
                 _gpuPowerText.Visibility = Visibility.Visible;
@@ -1446,27 +1766,33 @@ namespace TempTray
             }
             else
             {
-                _gpuPowerText.Text = "";
-                _gpuPowerText.Visibility = Visibility.Collapsed;
+                _gpuPowerText.Text = "— "+wattLbl;
+                _gpuPowerText.Visibility = Visibility.Visible;
             }
             _gpuFanText.Text = _snapshot.GpuFanAvailable
                 ? string.Format("{0} {1}%", fanLbl, _snapshot.GpuFanPercent)
                 : (fanLbl + " —");
-            _gpuVramText.Text = _snapshot.GpuVramTotalBytes > 0
+            _gpuVramText.Text = _snapshot.GpuVramAvailable&&_snapshot.GpuVramTotalBytes > 0
                 ? string.Format("VRAM {0} / {1} {2}",
                     Theme.FormatVramGb(_snapshot.GpuVramUsedBytes),
                     Theme.FormatVramGb(_snapshot.GpuVramTotalBytes),
                     gbLbl)
-                : "VRAM —";
-            _gpuClockText.Text = _snapshot.GpuClockMhz > 0
+                : (_snapshot.GpuVramTotalAvailable&&_snapshot.GpuVramTotalBytes>0?string.Format("VRAM — / {0} {1}",Theme.FormatVramGb(_snapshot.GpuVramTotalBytes),gbLbl):"VRAM —");
+            _gpuClockText.Text = _snapshot.GpuClockAvailable
                 ? string.Format("{0} {1}", _snapshot.GpuClockMhz, mhzLbl)
                 : ("— " + mhzLbl);
+            _gpuVramText.ToolTip=_snapshot.GpuMemLoadAvailable?
+                Loc.T("Загрузка памяти","Memory load")+" "+_snapshot.GpuMemLoadPercent+"%":null;
+            _gpuClockText.ToolTip=_snapshot.GpuMemClockAvailable?
+                Loc.T("Частота памяти","Memory clock")+" "+_snapshot.GpuMemClockMhz+" "+mhzLbl:null;
 
             _gpuChart.Update(_snapshot.GpuTempHistory, gpuAccent, _palette.ChartGrid, _config.HistorySize);
             if (_gpuTempRangeText != null) _gpuTempRangeText.Text = FormatTempRange(_snapshot.GpuTempHistory);
             if (_gpuLoadChart != null) _gpuLoadChart.Update(_snapshot.GpuLoadHistory, loadChartColor, _palette.ChartGrid, _config.HistorySize, true, 0f, 100f);
 
             UpdateToggleHighlights();
+            if(animateLayout)AnimatePanelHeight(previousPanelHeight);
+            else if(layoutChanges)RefreshTabScrollPolicy();
         }
 
         public static void ShowSupportDialog(bool isLight)
@@ -1483,6 +1809,8 @@ namespace TempTray
             dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             dlg.ResizeMode = ResizeMode.NoResize;
             dlg.Topmost = true;
+            TextOptions.SetTextFormattingMode(dlg,TextFormattingMode.Ideal);
+            TextOptions.SetTextRenderingMode(dlg,TextRenderingMode.ClearType);
 
             dlg.Content = BuildSupportDialogContent(isLight, delegate { dlg.Close(); });
 
@@ -1512,6 +1840,8 @@ namespace TempTray
             outer.BorderBrush = Theme.FreezeBrush(pal.PopupBorder);
             outer.BorderThickness = new Thickness(1);
             outer.Padding = new Thickness(18, 15, 14, 15);
+            TextOptions.SetTextFormattingMode(outer,TextFormattingMode.Ideal);
+            TextOptions.SetTextRenderingMode(outer,TextRenderingMode.ClearType);
             DropShadowEffect sh = new DropShadowEffect();
             sh.BlurRadius = 18;
             sh.ShadowDepth = 4;
@@ -1550,7 +1880,7 @@ namespace TempTray
             {
                 Text = Loc.T("Если TempTray оказался полезен — спасибо за поддержку разработки!", "If you find TempTray useful, thanks for supporting development!"),
                 FontFamily = Theme.UiFont,
-                FontSize = 11.3,
+                FontSize = 11.2,
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Theme.FreezeBrush(pal.MutedText),
                 Margin = new Thickness(0, 0, 4, 10)
@@ -1560,7 +1890,7 @@ namespace TempTray
             ScrollViewer sv = new ScrollViewer();
             sv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             sv.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
-            sv.MaxHeight = 620;
+            sv.MaxHeight = 600;
             sv.Padding = new Thickness(0, 0, 4, 0);
 
             StackPanel list = new StackPanel();
@@ -1646,7 +1976,7 @@ namespace TempTray
                 {
                     Text = (i + 1) + ".",
                     FontFamily = Theme.UiFont,
-                    FontSize = 10.0,
+                    FontSize = 10.5,
                     Foreground = Theme.FreezeBrush(pal.MutedText),
                     VerticalAlignment = VerticalAlignment.Center
                 };
@@ -1656,9 +1986,9 @@ namespace TempTray
                 TextBlock addrText = new TextBlock
                 {
                     Text = addr,
-                    FontFamily = new FontFamily("Cascadia Mono, Consolas, Segoe UI"),
-                    FontSize = 9.8,
-                    Foreground = Theme.FreezeBrush(pal.IsLight ? Color.FromRgb(0x37, 0x41, 0x51) : Color.FromRgb(0xD1, 0xD5, 0xDB)),
+                    FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
+                    FontSize = 9.9,
+                    Foreground = Theme.FreezeBrush(pal.ValueText),
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(0, 0, 8, 0),
                     TextTrimming = TextTrimming.CharacterEllipsis,
@@ -1668,23 +1998,17 @@ namespace TempTray
                 g.Children.Add(addrText);
 
                 Button copyBtn = MakeWalletCopyButton(Loc.T("Копировать", "Copy"), pal, true);
-                copyBtn.FontSize = 10.0;
-                copyBtn.Padding = new Thickness(8, 3.5, 8, 3.5);
+                copyBtn.FontSize = 10.2;
+                copyBtn.Padding = new Thickness(9, 3, 9, 3);
                 copyBtn.VerticalAlignment = VerticalAlignment.Center;
                 copyBtn.Click += delegate
                 {
                     try
                     {
                         Clipboard.SetText(addr);
+                        copyBtn.MinWidth=Math.Max(copyBtn.MinWidth,copyBtn.ActualWidth);
                         copyBtn.Content = Loc.T("Готово ✓", "Copied ✓");
-                        System.Windows.Threading.DispatcherTimer t = new System.Windows.Threading.DispatcherTimer();
-                        t.Interval = TimeSpan.FromSeconds(1.5);
-                        t.Tick += delegate
-                        {
-                            t.Stop();
-                            copyBtn.Content = Loc.T("Копировать", "Copy");
-                        };
-                        t.Start();
+                        copyBtn.Foreground=Theme.FreezeBrush(Color.FromRgb(0x34,0xD3,0x99));
                     }
                     catch { }
                 };
@@ -1698,23 +2022,26 @@ namespace TempTray
             return card;
         }
 
-        private static Button MakeWalletCopyButton(string text, Palette pal, bool pill)
+        private static Button MakeWalletCopyButton(string text, Palette pal, bool pill,double cornerRadius=6)
         {
             Button btn = new Button();
             btn.Content = text;
             btn.FontFamily = Theme.UiFont;
-            btn.FontSize = 10.8;
+            btn.FontSize = pill?10.2:10.5;
             btn.Foreground = Theme.FreezeBrush(pal.ValueText);
             btn.Background = Theme.FreezeBrush(pal.ButtonBg);
-            btn.BorderThickness = new Thickness(0);
-            btn.Padding = pill ? new Thickness(10, 5, 10, 5) : new Thickness(8, 3, 8, 3);
+            btn.BorderBrush=Theme.FreezeBrush(pal.CardBorder);
+            btn.BorderThickness = new Thickness(1);
+            btn.Padding = pill ? new Thickness(9, 3, 9, 3) : new Thickness(8, 3, 8, 3);
             btn.Cursor = Cursors.Hand;
 
             ControlTemplate tpl = new ControlTemplate(typeof(Button));
             FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
             bd.Name = "bd";
-            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(cornerRadius));
             bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.BorderBrushProperty,new System.Windows.Data.Binding("BorderBrush") { RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.BorderThicknessProperty,new System.Windows.Data.Binding("BorderThickness") { RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
             bd.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
             FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
             cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);

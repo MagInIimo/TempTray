@@ -23,6 +23,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Run offline safety and fixture checks
+        shell: pwsh
+        run: |
+          & .\tests\run-offline.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Offline tests failed" }
+
       - name: Build TempTray.exe via build.ps1
         shell: pwsh
         run: |
