@@ -1330,9 +1330,8 @@ namespace TempTray
             Trigger hover = new Trigger { Property = Button.IsMouseOverProperty, Value = true };
             if (isDangerHover)
             {
-                hover.Setters.Add(new Setter(Border.BackgroundProperty, Theme.FreezeBrush(_isLight ? Color.FromArgb(0x22, 0xDC, 0x26, 0x26) : Color.FromArgb(0x2E, 0xF8, 0x71, 0x71)), "bd"));
-                hover.Setters.Add(new Setter(Border.BorderBrushProperty, Theme.FreezeBrush(_isLight ? Color.FromArgb(0x55, 0xDC, 0x26, 0x26) : Color.FromArgb(0x66, 0xF8, 0x71, 0x71)), "bd"));
-                hover.Setters.Add(new Setter(Button.ForegroundProperty, Theme.FreezeBrush(_isLight ? Color.FromRgb(0xB9, 0x1C, 0x1C) : Color.FromRgb(0xFC, 0xA5, 0xA5))));
+                // Match CodexTray's saturated red hover; leave the neutral border/text unchanged.
+                hover.Setters.Add(new Setter(Border.BackgroundProperty, Theme.FreezeBrush(Color.FromArgb(0x36, 0xEF, 0x44, 0x44)), "bd"));
             }
             else
             {

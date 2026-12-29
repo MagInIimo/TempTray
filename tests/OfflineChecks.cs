@@ -192,6 +192,28 @@ namespace TempTray
             }
             finally{Thread.CurrentThread.CurrentUICulture=old;Loc.SetLanguage("en");}
         }
+        static void ExitHoverParity()
+        {
+            var p=new PopupWindow(new AppConfig());
+            try
+            {
+                foreach(bool light in new[]{false,true})
+                {
+                    p.SetTheme(light);
+                    var exit=Field<Button>(p,"_btnExit");
+                    var hover=exit.Template.Triggers[0] as Trigger;
+                    Check(hover!=null&&hover.Property==Button.IsMouseOverProperty&&Equals(hover.Value,true),"Exit hover uses only mouse-over state");
+                    Check(hover.Setters.Count==1,"Exit hover leaves the normal border and foreground intact like CodexTray");
+                    var setter=hover.Setters[0] as Setter;
+                    Check(setter!=null&&setter.Property==Border.BackgroundProperty&&setter.TargetName=="bd"&&((SolidColorBrush)setter.Value).Color==Color.FromArgb(0x36,0xEF,0x44,0x44),"Exit hover matches CodexTray's exact red in both themes");
+                    Check(((SolidColorBrush)exit.Background).Color==(light?Color.FromArgb(0xE0,0xFF,0xFF,0xFF):Color.FromRgb(0x23,0x26,0x2E)),"Exit idle background is unchanged");
+                    var normal=Field<Button>(p,"_btnStyle");
+                    var normalHover=normal.Template.Triggers[0] as Trigger;
+                    Check(normalHover!=null&&normalHover.Setters.Count==2&&((SolidColorBrush)((Setter)normalHover.Setters[0]).Value).Color==(light?Color.FromRgb(0xFF,0xFF,0xFF):Color.FromRgb(0x2C,0x31,0x3D)),"Non-danger hover is unchanged");
+                }
+            }
+            finally { p.Close(); }
+        }
         static void UiSnapshot(string dir)
         {
             Loc.SetLanguage("en");var cfg=new AppConfig();
@@ -391,7 +413,7 @@ namespace TempTray
             try
             {
                 if(args.Length<1||args.Length>2)return 2;
-                ConfigAndThermalFormatting();NativeMath();InputLanguageFlyout();InputSwitchDismissOverlay();ExpandedLanguages();Portrait(args[0]);UiSnapshot(args[0]);DockContract();UpdatePolicy(args[0]);
+                ConfigAndThermalFormatting();NativeMath();InputLanguageFlyout();InputSwitchDismissOverlay();ExpandedLanguages();Portrait(args[0]);ExitHoverParity();UiSnapshot(args[0]);DockContract();UpdatePolicy(args[0]);
                 if(args.Length==2&&args[1]=="--native-hidden")NativeHiddenWindow();
                 Console.WriteLine("PASS: "+checks+" offline assertions.");return 0;
             }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.4 - 2026-12-29
+
+- Match CodexTray's saturated red Exit-button hover in light and dark themes, without changing other buttons or their actions.
+
 ## 2.0.3 — 2026-12-29
 
 - Preserve widget visibility during the opening transition of the Windows input selector, including Explorer's top-level input switch surface followed by its dismissal overlay.
