@@ -123,19 +123,50 @@ namespace TempTray
             const string cls = "Shell_InputSwitchDismissOverlay";
             const string windows = @"C:\Windows";
             const string explorer = windows + @"\explorer.exe";
-            Check(TaskbarInterop.IsInputSwitchDismissOverlayIdentity(cls,explorer,windows,42,42,true),"Explorer input switch dismissal surface recognized");
-            Check(!TaskbarInterop.IsInputSwitchDismissOverlayIdentity("Shell_TrayWnd",explorer,windows,42,42,true),"Other Explorer classes not treated as input overlays");
-            Check(!TaskbarInterop.IsInputSwitchDismissOverlayIdentity(cls,@"C:\Temp\explorer.exe",windows,42,42,true),"Untrusted explorer path rejected");
-            Check(!TaskbarInterop.IsInputSwitchDismissOverlayIdentity(cls,@"C:\Windows\System32\explorer.exe",windows,42,42,true),"Incorrect explorer installation path rejected");
-            Check(!TaskbarInterop.IsInputSwitchDismissOverlayIdentity(cls,explorer,windows,43,42,true),"Different Explorer PID not trusted");
-            Check(!TaskbarInterop.IsInputSwitchDismissOverlayIdentity(cls,explorer,windows,42,42,false),"Overlay on another monitor not trusted");
-            Check(!TaskbarInterop.IsInputSwitchDismissOverlayIdentity(cls,explorer,windows,0,0,true),"Unavailable PID not trusted");
-            Check(TaskbarInterop.InputSwitchDismissOcclusionOverride(false,false,false,true,true,true,false)==false,"All three sample roots are dismissal overlay while unrelated app stays foreground");
-            Check(TaskbarInterop.InputSwitchDismissOcclusionOverride(false,false,false,true,true,true,true)==true,"Previously hidden widget is not shown over fullscreen");
-            Check(TaskbarInterop.InputSwitchDismissOcclusionOverride(true,false,true,false,true,false,false)==false,"Mixed taskbar and verified overlay coverage preserves widget");
-            Check(!TaskbarInterop.InputSwitchDismissOcclusionOverride(true,false,false,false,true,false,false).HasValue,"Unrelated or off-monitor sample falls through normal policy");
-            Check(!TaskbarInterop.InputSwitchDismissOcclusionOverride(false,false,false,true,false,true,false).HasValue,"Mixed overlay and unrelated coverage does not override");
-            Check(!TaskbarInterop.InputSwitchDismissOcclusionOverride(true,true,true,false,false,false,false).HasValue,"No dismissal overlay keeps normal behavior");
+            Check(TaskbarInterop.IsExplorerInputSwitchSurfaceIdentity(cls,explorer,windows,42,42,true),"Explorer input switch dismissal surface recognized");
+            Check(!TaskbarInterop.IsExplorerInputSwitchSurfaceIdentity("Shell_TrayWnd",explorer,windows,42,42,true),"Other Explorer classes not treated as input overlays");
+            Check(!TaskbarInterop.IsExplorerInputSwitchSurfaceIdentity(cls,@"C:\Temp\explorer.exe",windows,42,42,true),"Untrusted explorer path rejected");
+            Check(!TaskbarInterop.IsExplorerInputSwitchSurfaceIdentity(cls,@"C:\Windows\System32\explorer.exe",windows,42,42,true),"Incorrect explorer installation path rejected");
+            Check(!TaskbarInterop.IsExplorerInputSwitchSurfaceIdentity(cls,explorer,windows,43,42,true),"Different Explorer PID not trusted");
+            Check(!TaskbarInterop.IsExplorerInputSwitchSurfaceIdentity(cls,explorer,windows,42,42,false),"Overlay on another monitor not trusted");
+            Check(!TaskbarInterop.IsExplorerInputSwitchSurfaceIdentity(cls,explorer,windows,0,0,true),"Unavailable PID not trusted");
+            Check(TaskbarInterop.InputSwitchSurfaceOcclusionOverride(false,false,false,true,true,true,false)==false,"All three sample roots are dismissal overlay while unrelated app stays foreground");
+            Check(TaskbarInterop.InputSwitchSurfaceOcclusionOverride(false,false,false,true,true,true,true)==true,"Previously hidden widget is not shown over fullscreen");
+            Check(TaskbarInterop.InputSwitchSurfaceOcclusionOverride(true,false,true,false,true,false,false)==false,"Mixed taskbar and verified overlay coverage preserves widget");
+            Check(!TaskbarInterop.InputSwitchSurfaceOcclusionOverride(true,false,false,false,true,false,false).HasValue,"Unrelated or off-monitor sample falls through normal policy");
+            Check(!TaskbarInterop.InputSwitchSurfaceOcclusionOverride(false,false,false,true,false,true,false).HasValue,"Mixed overlay and unrelated coverage does not override");
+            Check(!TaskbarInterop.InputSwitchSurfaceOcclusionOverride(true,true,true,false,false,false,false).HasValue,"No dismissal overlay keeps normal behavior");
+
+            const string topLevel = "Shell_InputSwitchTopLevelWindow";
+            Check(TaskbarInterop.IsExplorerInputSwitchSurfaceIdentity(topLevel,explorer,windows,42,42,true),"Explorer input switch top-level surface recognized");
+            Check(!TaskbarInterop.IsExplorerInputSwitchSurfaceIdentity(topLevel,@"C:\Temp\explorer.exe",windows,42,42,true),"Top-level surface wrong process image rejected");
+            Check(!TaskbarInterop.IsExplorerInputSwitchSurfaceIdentity(topLevel,explorer,windows,43,42,true),"Top-level surface wrong PID rejected");
+            Check(!TaskbarInterop.IsExplorerInputSwitchSurfaceIdentity(topLevel,explorer,windows,42,42,false),"Top-level surface wrong monitor rejected");
+            Check(!TaskbarInterop.IsExplorerInputSwitchSurfaceIdentity("Shell_InputSwitchUnrelated",explorer,windows,42,42,true),"Input switch prefix alone not trusted");
+            foreach (bool initiallyHidden in new[]{false,true})
+            {
+                bool state = initiallyHidden;
+                Check(!TaskbarInterop.InputSwitchSurfaceOcclusionOverride(true,true,true,false,false,false,state).HasValue,
+                    "Normal taskbar before input switch uses normal fullscreen policy");
+                string[] phases = {topLevel,cls};
+                foreach (string phase in phases)
+                {
+                    bool match = TaskbarInterop.IsExplorerInputSwitchSurfaceIdentity(phase,explorer,windows,42,42,true);
+                    // Reproduce trace: all samples hit first the top-level surface, then dismiss surface.
+                    // Ordinary no-taskbar-hit fallback hides; verified surface maintains prior state.
+                    state = TaskbarInterop.InputSwitchSurfaceOcclusionOverride(false,false,false,match,match,match,state) ?? true;
+                    Check(state==initiallyHidden,"Preserve prior state through "+phase+" (hidden="+initiallyHidden+")");
+                }
+                bool top = TaskbarInterop.IsExplorerInputSwitchSurfaceIdentity(topLevel,explorer,windows,42,42,true);
+                bool dismiss = TaskbarInterop.IsExplorerInputSwitchSurfaceIdentity(cls,explorer,windows,42,42,true);
+                state = TaskbarInterop.InputSwitchSurfaceOcclusionOverride(false,false,false,top,dismiss,dismiss,state) ?? true;
+                Check(state==initiallyHidden,"Exact traced mixed TopLevel and two Dismiss roots preserve prior state");
+                state = TaskbarInterop.InputSwitchSurfaceOcclusionOverride(false,true,false,top,false,dismiss,state) ?? true;
+                Check(state==initiallyHidden,"Mixed top-level, taskbar, and dismiss roots preserve prior state");
+                // Once normal samples return, the override must release state to normal fullscreen policy.
+                Check(!TaskbarInterop.InputSwitchSurfaceOcclusionOverride(true,true,true,false,false,false,state).HasValue,
+                    "Normal taskbar after input switch releases prior-state override");
+            }
         }
 
         static void ExpandedLanguages()

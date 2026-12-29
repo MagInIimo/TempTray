@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.3 — 2026-12-29
+
+- Preserve widget visibility during the opening transition of the Windows input selector, including Explorer's top-level input switch surface followed by its dismissal overlay.
+
 ## 2.0.2 — 2026-12-29
 
 - Recognize Explorer's transparent input-switch dismissal overlay even when another application remains foreground; preserve the widget during language selection while retaining fullscreen and auto-hide rules.
