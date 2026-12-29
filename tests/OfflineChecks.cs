@@ -408,12 +408,40 @@ namespace TempTray
             for(int i=0;i<a.Length;i++)if(a[i]!=b[i])return false;
             return true;
         }
+        static void ButtonContentCenters()
+        {
+            var popup=new PopupWindow(new AppConfig());
+            try
+            {
+                foreach(bool light in new[]{false,true})
+                {
+                    popup.SetTheme(light);
+                    foreach(string name in new[]{"_btnStyle","_btnAutostart","_btnExit","_btnStacked","_btnIv1","_overviewNav"})
+                    {
+                        var btn=Field<Button>(popup,name);
+                        btn.ApplyTemplate();
+                        btn.Measure(new Size(112,btn.Height));
+                        btn.Arrange(new Rect(0,0,112,btn.Height));
+                        btn.UpdateLayout();
+                        var bd=btn.Template.FindName("bd",btn) as Border;
+                        var presenter=bd==null?null:bd.Child as ContentPresenter;
+                        Check(presenter!=null,"Centered button has its template presenter: "+name);
+                        Check(presenter.RenderTransform.Value.IsIdentity,"No manual translation on content: "+name);
+                        Check(presenter.HorizontalAlignment==HorizontalAlignment.Center&&presenter.VerticalAlignment==VerticalAlignment.Center,"Both axes aligned center: "+name);
+                        var point=presenter.TranslatePoint(new Point(0,0),btn);
+                        Check(Math.Abs(point.Y+presenter.ActualHeight/2-btn.ActualHeight/2)<=0.5,"Actual vertical layout center: "+name);
+                        Check(Math.Abs(point.X+presenter.ActualWidth/2-btn.ActualWidth/2)<=0.5,"Actual horizontal layout center: "+name);
+                    }
+                }
+            }
+            finally { popup.Close(); }
+        }
         [STAThread] public static int Main(string[] args)
         {
             try
             {
                 if(args.Length<1||args.Length>2)return 2;
-                ConfigAndThermalFormatting();NativeMath();InputLanguageFlyout();InputSwitchDismissOverlay();ExpandedLanguages();Portrait(args[0]);ExitHoverParity();UiSnapshot(args[0]);DockContract();UpdatePolicy(args[0]);
+                ConfigAndThermalFormatting();NativeMath();InputLanguageFlyout();InputSwitchDismissOverlay();ExpandedLanguages();Portrait(args[0]);ExitHoverParity();ButtonContentCenters();UiSnapshot(args[0]);DockContract();UpdatePolicy(args[0]);
                 if(args.Length==2&&args[1]=="--native-hidden")NativeHiddenWindow();
                 Console.WriteLine("PASS: "+checks+" offline assertions.");return 0;
             }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.5 - 2026-12-29
+
+- Center button text and icons without the previous one-DIP upward offset; button dimensions and existing hover actions remain unchanged.
+
 ## 2.0.4 - 2026-12-29
 
 - Match CodexTray's saturated red Exit-button hover in light and dark themes, without changing other buttons or their actions.
