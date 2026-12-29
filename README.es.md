@@ -4,8 +4,8 @@
 
 <h1 align="center">TempTray</h1>
 <p align="center"><b>Mantén tu hardware a la vista.</b></p>
-<p align="center"><b>v2.0.0</b> · Windows 10 / 11 (x64) · 7 languages · MIT</p>
-<p align="center"><a href="https://github.com/MagInIimo/TempTray/releases/tag/v2.0.0"><b>Descargar la versión</b></a> · <a href="CHANGELOG.md">Changelog</a></p>
+<p align="center"><b>v2.0.1</b> · Windows 10 / 11 (x64) · 7 languages · MIT</p>
+<p align="center"><a href="https://github.com/MagInIimo/TempTray/releases/tag/v2.0.1"><b>Descargar la versión</b></a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 Widget ligero y nativo de temperatura de **CPU** y **GPU** para la barra de tareas de **Windows 10 / 11**, con estilo Fluent Design.
 

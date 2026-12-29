@@ -519,17 +519,66 @@ namespace TempTray
                    clsName == "TaskListThumbnailWnd";
         }
 
-        private static bool IsPointOnTaskbar(int x, int y, IntPtr taskbarHwnd, uint ignorePid)
+        internal static bool IsWindowsInputHostIdentity(string className, string imagePath, string windowsDirectory)
+        {
+            if (className != "Windows.UI.Core.CoreWindow" || string.IsNullOrEmpty(imagePath) ||
+                string.IsNullOrEmpty(windowsDirectory))
+                return false;
+
+            string systemApps = System.IO.Path.Combine(windowsDirectory, "SystemApps");
+            return string.Equals(imagePath, System.IO.Path.Combine(systemApps,
+                       @"MicrosoftWindows.Client.CBS_cw5n1h2txyewy\TextInputHost.exe"), StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsWindowsInputHost(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            _classBuf.Length = 0;
+            GetClassName(hwnd, _classBuf, _classBuf.Capacity);
+            if (_classBuf.ToString() != "Windows.UI.Core.CoreWindow") return false;
+
+            uint pid;
+            GetWindowThreadProcessId(hwnd, out pid);
+            if (pid == 0) return false;
+            IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (process == IntPtr.Zero) return false;
+            try
+            {
+                _procPathBuf.Length = 0;
+                int capacity = _procPathBuf.Capacity;
+                return QueryFullProcessImageName(process, 0, _procPathBuf, ref capacity) &&
+                       IsWindowsInputHostIdentity("Windows.UI.Core.CoreWindow", _procPathBuf.ToString(),
+                           Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+            }
+            finally
+            {
+                CloseHandle(process);
+            }
+        }
+
+        internal static bool? InputHostOcclusionOverride(bool isInputHost, bool sameMonitor,
+                                                        bool taskbarLeft, bool taskbarMiddle, bool taskbarRight,
+                                                        bool hostLeft, bool hostMiddle, bool hostRight, bool wasHidden)
+        {
+            // The input switcher uses a monitor-sized host even when only a small flyout is drawn.
+            // Preserve state only when every sample belongs to the taskbar or this exact host,
+            // on the same monitor. Unrelated coverage falls through to normal fullscreen policy.
+            return isInputHost && sameMonitor &&
+                   (taskbarLeft || hostLeft) && (taskbarMiddle || hostMiddle) && (taskbarRight || hostRight)
+                ? (bool?)wasHidden : null;
+        }
+
+        private static bool IsPointOnTaskbar(int x, int y, IntPtr taskbarHwnd, uint ignorePid, out IntPtr root)
         {
             POINT pt;
             pt.X = x;
             pt.Y = y;
             IntPtr hit = WindowFromPoint(pt);
+            root = hit == IntPtr.Zero ? IntPtr.Zero : GetAncestor(hit, GA_ROOT);
             if (hit == IntPtr.Zero) return false;
             uint pid;
             GetWindowThreadProcessId(hit, out pid);
             if (pid == ignorePid) return true; // TempTray's own window sits on top of the taskbar, not a fullscreen game
-            IntPtr root = GetAncestor(hit, GA_ROOT);
             return root == taskbarHwnd;
         }
 
@@ -561,16 +610,22 @@ namespace TempTray
                     int xLeft = taskbarRect.Left + Math.Min(80, Math.Max(12, taskbarRect.Width / 8));
                     int xMid = (taskbarRect.Left + taskbarRect.Right) / 2;
                     int xRight = taskbarRect.Right - Math.Min(28, Math.Max(10, taskbarRect.Width / 20));
-                    bool hitL = IsPointOnTaskbar(xLeft, midY, taskbarHwnd, myPid);
-                    bool hitM = IsPointOnTaskbar(xMid, midY, taskbarHwnd, myPid);
-                    bool hitR = IsPointOnTaskbar(xRight, midY, taskbarHwnd, myPid);
+                    IntPtr rootL, rootM, rootR;
+                    bool hitL = IsPointOnTaskbar(xLeft, midY, taskbarHwnd, myPid, out rootL);
+                    bool hitM = IsPointOnTaskbar(xMid, midY, taskbarHwnd, myPid, out rootM);
+                    bool hitR = IsPointOnTaskbar(xRight, midY, taskbarHwnd, myPid, out rootR);
                     bool taskbarPhysicallyVisible = hitL || hitM || hitR;
+                    IntPtr fg = GetForegroundWindow();
+                    bool? inputHostOverride = InputHostOcclusionOverride(IsWindowsInputHost(fg),
+                        fg != IntPtr.Zero && MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY) == hMon,
+                        hitL, hitM, hitR, rootL == fg, rootM == fg, rootR == fg, prevHidden);
+                    if (inputHostOverride.HasValue)
+                        return inputHostOverride.Value;
 
                     if (!taskbarPhysicallyVisible)
                         return true;
 
                     // 2) Active foreground window check
-                    IntPtr fg = GetForegroundWindow();
                     if (fg == IntPtr.Zero)
                         return prevHidden; // never flicker during exclusive DX mode switches
 

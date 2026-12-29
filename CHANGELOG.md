@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1 — 2026-12-29
+
+- Keep the taskbar widget visible while opening the Windows input language selector, without revealing it over fullscreen apps.
+
 ## 2.0.0 — 2026-12-28
 
 - Redesigned 408-DIP panel with aligned footer controls, an Overview tab for live CPU/GPU readings and a Graphs tab for meaningful temperature/load history. Anchored native resizing keeps the panel in place as content changes.

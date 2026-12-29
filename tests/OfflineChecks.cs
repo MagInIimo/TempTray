@@ -98,6 +98,26 @@ namespace TempTray
             Same(HardwareMonitor.ShortenCpuName(null),"CPU","Missing hardware identity is generic CPU, never fake model");
             Same(GpuNameHelper.Shorten(null),"GPU","Missing hardware identity is generic GPU, never fake RTX");
         }
+        static void InputLanguageFlyout()
+        {
+            const string cls = "Windows.UI.Core.CoreWindow";
+            const string windows = @"C:\Windows";
+            const string host = windows + @"\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\TextInputHost.exe";
+            Check(TaskbarInterop.IsWindowsInputHostIdentity(cls,host,windows),"System text input flyout recognized");
+            Check(!TaskbarInterop.IsWindowsInputHostIdentity("NotCoreWindow",host,windows),"Unexpected host class rejected");
+            Check(!TaskbarInterop.IsWindowsInputHostIdentity(cls,@"C:\Temp\TextInputHost.exe",windows),"Unrelated copy with matching name rejected");
+            Check(!TaskbarInterop.IsWindowsInputHostIdentity(cls,host.Replace("TextInputHost","SearchHost"),windows),"Other shell apps keep normal behavior");
+            Check(TaskbarInterop.InputHostOcclusionOverride(true,true,true,true,true,false,false,false,false)==false,"All taskbar samples visible during input flyout");
+            Check(TaskbarInterop.InputHostOcclusionOverride(true,true,false,false,false,true,true,true,false)==false,"Input host may intercept all taskbar samples without hiding the widget");
+            Check(TaskbarInterop.InputHostOcclusionOverride(true,true,false,false,false,true,true,true,true)==true,"Input flyout does not reveal a widget hidden over fullscreen");
+            Check(TaskbarInterop.InputHostOcclusionOverride(true,true,true,false,true,false,true,false,false)==false,"Every sample accounted for by taskbar or input host");
+            Check(!TaskbarInterop.InputHostOcclusionOverride(true,true,false,false,false,false,false,false,false).HasValue,"Unrelated physical coverage is not overridden");
+            Check(!TaskbarInterop.InputHostOcclusionOverride(true,true,false,false,false,true,false,true,false).HasValue,"Mixed unrelated coverage keeps normal behavior");
+            Check(!TaskbarInterop.InputHostOcclusionOverride(true,true,true,false,false,false,false,true,false).HasValue,"Even one unrelated sample falls through normal policy");
+            Check(!TaskbarInterop.InputHostOcclusionOverride(true,false,true,true,true,false,false,false,false).HasValue,"Input flyout on another monitor keeps normal behavior");
+            Check(!TaskbarInterop.InputHostOcclusionOverride(false,true,true,true,true,false,false,false,false).HasValue,"Ordinary foreground changes keep normal behavior");
+        }
+
         static void ExpandedLanguages()
         {
             string[] codes={"en","ru","uk","es","pt-br","de","fr"};
@@ -320,7 +340,7 @@ namespace TempTray
             try
             {
                 if(args.Length<1||args.Length>2)return 2;
-                ConfigAndThermalFormatting();NativeMath();ExpandedLanguages();Portrait(args[0]);UiSnapshot(args[0]);DockContract();UpdatePolicy(args[0]);
+                ConfigAndThermalFormatting();NativeMath();InputLanguageFlyout();ExpandedLanguages();Portrait(args[0]);UiSnapshot(args[0]);DockContract();UpdatePolicy(args[0]);
                 if(args.Length==2&&args[1]=="--native-hidden")NativeHiddenWindow();
                 Console.WriteLine("PASS: "+checks+" offline assertions.");return 0;
             }
