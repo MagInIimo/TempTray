@@ -568,6 +568,56 @@ namespace TempTray
                 ? (bool?)wasHidden : null;
         }
 
+        internal static bool IsInputSwitchDismissOverlayIdentity(string className, string imagePath, string windowsDirectory,
+                    uint overlayPid, uint taskbarPid, bool sameMonitor)
+        {
+            return sameMonitor && overlayPid != 0 && overlayPid == taskbarPid &&
+                   className == "Shell_InputSwitchDismissOverlay" &&
+                   !string.IsNullOrEmpty(imagePath) && !string.IsNullOrEmpty(windowsDirectory) &&
+                   string.Equals(imagePath, System.IO.Path.Combine(windowsDirectory, "explorer.exe"),
+                       StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsInputSwitchDismissOverlay(IntPtr hwnd, IntPtr monitor, uint taskbarPid)
+        {
+            if (hwnd == IntPtr.Zero || monitor == IntPtr.Zero || taskbarPid == 0) return false;
+            _classBuf.Length = 0;
+            GetClassName(hwnd, _classBuf, _classBuf.Capacity);
+            if (_classBuf.ToString() != "Shell_InputSwitchDismissOverlay") return false;
+            bool sameMonitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY) == monitor;
+            if (!sameMonitor) return false;
+
+            uint pid;
+            GetWindowThreadProcessId(hwnd, out pid);
+            if (pid == 0 || pid != taskbarPid) return false;
+            IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (process == IntPtr.Zero) return false;
+            try
+            {
+                _procPathBuf.Length = 0;
+                int capacity = _procPathBuf.Capacity;
+                return QueryFullProcessImageName(process, 0, _procPathBuf, ref capacity) &&
+                       IsInputSwitchDismissOverlayIdentity("Shell_InputSwitchDismissOverlay",
+                           _procPathBuf.ToString(), Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                           pid, taskbarPid, sameMonitor);
+            }
+            finally
+            {
+                CloseHandle(process);
+            }
+        }
+
+        internal static bool? InputSwitchDismissOcclusionOverride(bool taskbarLeft, bool taskbarMiddle, bool taskbarRight,
+                    bool overlayLeft, bool overlayMiddle, bool overlayRight, bool wasHidden)
+        {
+            // Explorer's transparent dismiss surface can cover the entire taskbar while the
+            // previously active app remains foreground. Only the exact verified overlay on the
+            // taskbar monitor counts, and unrelated physical coverage still follows normal policy.
+            return (overlayLeft || overlayMiddle || overlayRight) &&
+                   (taskbarLeft || overlayLeft) && (taskbarMiddle || overlayMiddle) && (taskbarRight || overlayRight)
+                ? (bool?)wasHidden : null;
+        }
+
         private static bool IsPointOnTaskbar(int x, int y, IntPtr taskbarHwnd, uint ignorePid, out IntPtr root)
         {
             POINT pt;
@@ -615,6 +665,19 @@ namespace TempTray
                     bool hitM = IsPointOnTaskbar(xMid, midY, taskbarHwnd, myPid, out rootM);
                     bool hitR = IsPointOnTaskbar(xRight, midY, taskbarHwnd, myPid, out rootR);
                     bool taskbarPhysicallyVisible = hitL || hitM || hitR;
+
+                    // Inspect only missed sample roots, avoiding duplicate process queries.
+                    uint taskbarPid = 0;
+                    if (!(hitL && hitM && hitR)) GetWindowThreadProcessId(taskbarHwnd, out taskbarPid);
+                    bool dismissL = !hitL && IsInputSwitchDismissOverlay(rootL, hMon, taskbarPid);
+                    bool dismissM = !hitM && (rootM == rootL && !hitL ? dismissL : IsInputSwitchDismissOverlay(rootM, hMon, taskbarPid));
+                    bool dismissR = !hitR && (rootR == rootL && !hitL ? dismissL :
+                        rootR == rootM && !hitM ? dismissM : IsInputSwitchDismissOverlay(rootR, hMon, taskbarPid));
+                    bool? dismissOverride = InputSwitchDismissOcclusionOverride(hitL, hitM, hitR,
+                        dismissL, dismissM, dismissR, prevHidden);
+                    if (dismissOverride.HasValue)
+                        return dismissOverride.Value;
+
                     IntPtr fg = GetForegroundWindow();
                     bool? inputHostOverride = InputHostOcclusionOverride(IsWindowsInputHost(fg),
                         fg != IntPtr.Zero && MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY) == hMon,

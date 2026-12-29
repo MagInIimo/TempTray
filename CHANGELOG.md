@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.2 — 2026-12-29
+
+- Recognize Explorer's transparent input-switch dismissal overlay even when another application remains foreground; preserve the widget during language selection while retaining fullscreen and auto-hide rules.
+
 ## 2.0.1 — 2026-12-29
 
 - Keep the taskbar widget visible while opening the Windows input language selector, without revealing it over fullscreen apps.

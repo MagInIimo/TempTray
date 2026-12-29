@@ -4,8 +4,8 @@
 
 <h1 align="center">TempTray</h1>
 <p align="center"><b>Температуры компьютера всегда на виду.</b></p>
-<p align="center"><b>v2.0.1</b> · Windows 10 / 11 (x64) · 7 languages · MIT</p>
-<p align="center"><a href="https://github.com/MagInIimo/TempTray/releases/tag/v2.0.1"><b>Скачать релиз</b></a> · <a href="CHANGELOG.md">Changelog</a></p>
+<p align="center"><b>v2.0.2</b> · Windows 10 / 11 (x64) · 7 languages · MIT</p>
+<p align="center"><a href="https://github.com/MagInIimo/TempTray/releases/tag/v2.0.2"><b>Скачать релиз</b></a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 Лёгкий нативный виджет температуры **CPU** и **GPU** для панели задач **Windows 10 / 11** в стиле Fluent Design.
 

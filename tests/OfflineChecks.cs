@@ -118,6 +118,26 @@ namespace TempTray
             Check(!TaskbarInterop.InputHostOcclusionOverride(false,true,true,true,true,false,false,false,false).HasValue,"Ordinary foreground changes keep normal behavior");
         }
 
+        static void InputSwitchDismissOverlay()
+        {
+            const string cls = "Shell_InputSwitchDismissOverlay";
+            const string windows = @"C:\Windows";
+            const string explorer = windows + @"\explorer.exe";
+            Check(TaskbarInterop.IsInputSwitchDismissOverlayIdentity(cls,explorer,windows,42,42,true),"Explorer input switch dismissal surface recognized");
+            Check(!TaskbarInterop.IsInputSwitchDismissOverlayIdentity("Shell_TrayWnd",explorer,windows,42,42,true),"Other Explorer classes not treated as input overlays");
+            Check(!TaskbarInterop.IsInputSwitchDismissOverlayIdentity(cls,@"C:\Temp\explorer.exe",windows,42,42,true),"Untrusted explorer path rejected");
+            Check(!TaskbarInterop.IsInputSwitchDismissOverlayIdentity(cls,@"C:\Windows\System32\explorer.exe",windows,42,42,true),"Incorrect explorer installation path rejected");
+            Check(!TaskbarInterop.IsInputSwitchDismissOverlayIdentity(cls,explorer,windows,43,42,true),"Different Explorer PID not trusted");
+            Check(!TaskbarInterop.IsInputSwitchDismissOverlayIdentity(cls,explorer,windows,42,42,false),"Overlay on another monitor not trusted");
+            Check(!TaskbarInterop.IsInputSwitchDismissOverlayIdentity(cls,explorer,windows,0,0,true),"Unavailable PID not trusted");
+            Check(TaskbarInterop.InputSwitchDismissOcclusionOverride(false,false,false,true,true,true,false)==false,"All three sample roots are dismissal overlay while unrelated app stays foreground");
+            Check(TaskbarInterop.InputSwitchDismissOcclusionOverride(false,false,false,true,true,true,true)==true,"Previously hidden widget is not shown over fullscreen");
+            Check(TaskbarInterop.InputSwitchDismissOcclusionOverride(true,false,true,false,true,false,false)==false,"Mixed taskbar and verified overlay coverage preserves widget");
+            Check(!TaskbarInterop.InputSwitchDismissOcclusionOverride(true,false,false,false,true,false,false).HasValue,"Unrelated or off-monitor sample falls through normal policy");
+            Check(!TaskbarInterop.InputSwitchDismissOcclusionOverride(false,false,false,true,false,true,false).HasValue,"Mixed overlay and unrelated coverage does not override");
+            Check(!TaskbarInterop.InputSwitchDismissOcclusionOverride(true,true,true,false,false,false,false).HasValue,"No dismissal overlay keeps normal behavior");
+        }
+
         static void ExpandedLanguages()
         {
             string[] codes={"en","ru","uk","es","pt-br","de","fr"};
@@ -340,7 +360,7 @@ namespace TempTray
             try
             {
                 if(args.Length<1||args.Length>2)return 2;
-                ConfigAndThermalFormatting();NativeMath();InputLanguageFlyout();ExpandedLanguages();Portrait(args[0]);UiSnapshot(args[0]);DockContract();UpdatePolicy(args[0]);
+                ConfigAndThermalFormatting();NativeMath();InputLanguageFlyout();InputSwitchDismissOverlay();ExpandedLanguages();Portrait(args[0]);UiSnapshot(args[0]);DockContract();UpdatePolicy(args[0]);
                 if(args.Length==2&&args[1]=="--native-hidden")NativeHiddenWindow();
                 Console.WriteLine("PASS: "+checks+" offline assertions.");return 0;
             }
