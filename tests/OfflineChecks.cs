@@ -436,12 +436,90 @@ namespace TempTray
             }
             finally { popup.Close(); }
         }
+        private static void CoalescedUiWork()
+        {
+            var pending = new Queue<Action>();
+            SensorSnapshot seen = null;
+            int applied = 0;
+            LatestUiSnapshot mailbox = null;
+            mailbox = new LatestUiSnapshot(action => pending.Enqueue(action), snapshot =>
+            {
+                seen = snapshot;
+                applied++;
+                if (snapshot.CpuTempC == 99999)
+                {
+                    mailbox.Publish(new SensorSnapshot { CpuTempC = 1 });
+                    mailbox.Publish(new SensorSnapshot { CpuTempC = 2 });
+                }
+            });
+            for (int i = 0; i < 10000; i++)
+                mailbox.Publish(new SensorSnapshot { CpuTempC = i });
+            Check(pending.Count == 1, "10,000 sensor updates while UI delayed queue exactly one callback");
+            Check(mailbox.Latest.CpuTempC == 9999, "Mailbox exposes newest readings before UI drain");
+            pending.Dequeue()();
+            Check(applied == 1 && seen.CpuTempC == 9999 && pending.Count == 0,
+                "UI renders newest snapshot once, not the stale FIFO");
+            mailbox.Publish(new SensorSnapshot { CpuTempC = 99999 });
+            pending.Dequeue()();
+            Check(pending.Count == 1, "Publication during rendering queues at most one more update");
+            pending.Dequeue()();
+            Check(applied == 3 && seen.CpuTempC == 2 && pending.Count == 0,
+                "Newest concurrent update is not lost");
+            bool failPost = true;
+            var retry = new LatestUiSnapshot(action =>
+            {
+                if (failPost) throw new InvalidOperationException();
+                pending.Enqueue(action);
+            }, snapshot => seen = snapshot);
+            try { retry.Publish(new SensorSnapshot { CpuTempC = 11 }); }
+            catch (InvalidOperationException) { }
+            failPost = false;
+            retry.Publish(new SensorSnapshot { CpuTempC = 22 });
+            Check(pending.Count == 1, "A failed post does not permanently block later refresh");
+            pending.Dequeue()();
+            Check(seen.CpuTempC == 22, "Later successful delivery retains latest sample");
+
+            var gate = new PositionSyncGate();
+            Check(gate.Request(false), "First taskbar event arms one timer");
+            bool queuedAgain = false;
+            for (int i = 0; i < 10000; i++) queuedAgain |= gate.Request(i == 500);
+            Check(!queuedAgain, "10,000 events cannot restart or enqueue an additional timer");
+            bool burst;
+            Check(gate.Take(out burst) && burst, "A foreground settle request is retained through taskbar chatter");
+            Check(!gate.Take(out burst) && !burst, "Drain clears pending and burst");
+            Check(gate.Request(false) && gate.Take(out burst) && !burst, "Next non-foreground event does not trigger a settle burst");
+        }
+
+        private static void DispatcherInputBeforeSensorBacklog()
+        {
+            var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            int applied = 0;
+            bool inputSeenFirst = false;
+            SensorSnapshot latest = null;
+            var mailbox = new LatestUiSnapshot(
+                action => dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, action),
+                snapshot => { applied++; latest = snapshot; });
+            // Simulate completions while UI is temporarily occupied; don't burn CPU
+            // on the user's actual running workload.
+            for (int i = 0; i < 10000; i++)
+                mailbox.Publish(new SensorSnapshot { CpuTempC = i });
+            dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input,
+                new Action(() => inputSeenFirst = applied == 0));
+            dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,
+                new Action(() => frame.Continue = false));
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+            Check(inputSeenFirst, "Real WPF dispatcher processes input before pending telemetry refresh");
+            Check(applied == 1 && latest != null && latest.CpuTempC == 9999,
+                "Real WPF dispatcher renders only freshest of 10,000 pending samples");
+        }
+
         [STAThread] public static int Main(string[] args)
         {
             try
             {
                 if(args.Length<1||args.Length>2)return 2;
-                ConfigAndThermalFormatting();NativeMath();InputLanguageFlyout();InputSwitchDismissOverlay();ExpandedLanguages();Portrait(args[0]);ExitHoverParity();ButtonContentCenters();UiSnapshot(args[0]);DockContract();UpdatePolicy(args[0]);
+                CoalescedUiWork();DispatcherInputBeforeSensorBacklog();ConfigAndThermalFormatting();NativeMath();InputLanguageFlyout();InputSwitchDismissOverlay();ExpandedLanguages();Portrait(args[0]);ExitHoverParity();ButtonContentCenters();UiSnapshot(args[0]);DockContract();UpdatePolicy(args[0]);
                 if(args.Length==2&&args[1]=="--native-hidden")NativeHiddenWindow();
                 Console.WriteLine("PASS: "+checks+" offline assertions.");return 0;
             }

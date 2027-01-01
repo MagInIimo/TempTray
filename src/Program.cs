@@ -462,16 +462,73 @@ namespace TempTray
         }
     }
 
+    // Latest-only delivery: native sampling never creates an unbounded WPF work queue.
+    internal sealed class LatestUiSnapshot
+    {
+        private readonly Action<Action> _post;
+        private readonly Action<SensorSnapshot> _apply;
+        private volatile SensorSnapshot _latest;
+        private int _scheduled;
+
+        internal LatestUiSnapshot(Action<Action> post, Action<SensorSnapshot> apply)
+        { _post = post; _apply = apply; }
+
+        internal SensorSnapshot Latest { get { return _latest; } }
+
+        internal void Publish(SensorSnapshot snapshot)
+        {
+            _latest = snapshot;
+            if (Interlocked.CompareExchange(ref _scheduled, 1, 0) != 0) return;
+            try { _post(Drain); }
+            catch { Interlocked.Exchange(ref _scheduled, 0); throw; }
+        }
+
+        private void Drain()
+        {
+            // Clear before reading latest: any concurrent publisher either becomes
+            // this sample or schedules one more drain. No stale FIFO replay.
+            Interlocked.Exchange(ref _scheduled, 0);
+            SensorSnapshot snapshot = _latest;
+            if (snapshot != null) _apply(snapshot);
+        }
+    }
+
+    // WinEvent hooks are installed on the dispatcher thread. Merge bursts into
+    // a single timed position check; preserve a foreground/minimize settle burst.
+    internal sealed class PositionSyncGate
+    {
+        private bool _pending, _burst;
+        internal bool Request(bool burst)
+        {
+            _burst |= burst;
+            if (_pending) return false;
+            _pending = true;
+            return true;
+        }
+
+        internal bool Take(out bool burst)
+        {
+            burst = _burst;
+            bool pending = _pending;
+            _pending = _burst = false;
+            return pending;
+        }
+    }
+
     public sealed class TempTrayApp : Application
     {
         private AppConfig _config;
         private HardwareMonitor _monitor;
+        private bool _isElevated;
+        private int _historyCapacity;
         private WidgetWindow _widget;
         private PopupWindow _popup;
         private Timer _pollTimer;
         private Timer _updateTimer;
         private DispatcherTimer _positionTimer;
         private DispatcherTimer _delayedSyncTimer;
+        private DispatcherTimer _eventSyncTimer;
+        private readonly PositionSyncGate _positionSyncGate = new PositionSyncGate();
         private TaskbarInterop.WinEventDelegate _winEventDelegate;
         private IntPtr _fgHook;
         private IntPtr _minHook;
@@ -485,8 +542,10 @@ namespace TempTray
         private EventWaitHandle _exitEvent;
         private RegisteredWaitHandle _exitWaitReg;
 
-        private SensorSnapshot _latestSnap;
+        private LatestUiSnapshot _snapshotQueue;
+        private SensorSnapshot _lastWidgetSnap;
         private int _pollingFlag;
+        private int _resetMinMaxPending;
         private int _checkingUpdate;
         private int _updatingFlag;
         private DateTime _lastUpdateCheckUtc = DateTime.MinValue;
@@ -505,7 +564,7 @@ namespace TempTray
         private int _lastPublishedTrayLeft = int.MinValue;
         private IntPtr _lastTaskbarHwnd = IntPtr.Zero;
         private bool _recreatingWidget;
-        private bool _shuttingDown;
+        private volatile bool _shuttingDown;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -524,7 +583,11 @@ namespace TempTray
 
             _config = AppConfig.Load();
             Loc.SetLanguage(_config.Language);
-            _monitor = new HardwareMonitor(_config.HistorySize);
+            _isElevated = HardwareMonitor.CheckIsElevated();
+            _historyCapacity = _config.HistorySize;
+            _snapshotQueue = new LatestUiSnapshot(
+                action => Dispatcher.BeginInvoke(DispatcherPriority.Background, action),
+                ApplyLatestSnapshot);
 
             _popup = new PopupWindow(_config);
             _myPid = (uint)Process.GetCurrentProcess().Id;
@@ -559,15 +622,31 @@ namespace TempTray
             _pollTimer = new Timer(OnPollTick, null, _config.IntervalMs, _config.IntervalMs);
             _updateTimer = new Timer(OnUpdateCheckTick, null, 10000, 30 * 60 * 1000);
 
-            _positionTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher);
+            _positionTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
             _positionTimer.Interval = TimeSpan.FromMilliseconds(150);
             _positionTimer.Tick += delegate { UpdatePositionAndZOrder(false); };
             _positionTimer.Start();
 
             // Event-driven fullscreen/taskbar sync: reacts in <10ms to Win key, Start Menu, Alt+Tab, game launch, or minimize!
-            _delayedSyncTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher);
+            _delayedSyncTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
             _delayedSyncTimer.Tick += OnBurstSyncTick;
+            _eventSyncTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
+            _eventSyncTimer.Interval = TimeSpan.FromMilliseconds(35);
+            _eventSyncTimer.Tick += delegate
+            {
+                _eventSyncTimer.Stop();
+                bool burst;
+                if (_shuttingDown || !_positionSyncGate.Take(out burst)) return;
+                UpdatePositionAndZOrder(false);
+                if (burst) StartBurstSync();
+            };
             InstallWinEventHooks();
+        }
+
+        private void QueuePositionSync(bool burst)
+        {
+            if (_shuttingDown || _eventSyncTimer == null) return;
+            if (_positionSyncGate.Request(burst)) _eventSyncTimer.Start();
         }
 
         private void StartBurstSync()
@@ -687,7 +766,7 @@ namespace TempTray
             uint dwmsEventTime)
         {
             if (_shuttingDown || idObject != 0 || idChild != 0) return;
-            UpdatePositionAndZOrder(false);
+            QueuePositionSync(false);
         }
 
         private void OnWinEvent(
@@ -704,15 +783,20 @@ namespace TempTray
                                  eventType == TaskbarInterop.EVENT_OBJECT_UNCLOAKED);
             if (isCloakEvent && (idObject != 0 || idChild != 0 || !TaskbarInterop.IsRelevantCloakWindow(hwnd)))
                 return;
-            UpdatePositionAndZOrder(false);
-            StartBurstSync();
+            QueuePositionSync(!isCloakEvent);
         }
 
         private void CreateAndWireWidget()
         {
             WidgetWindow w = new WidgetWindow(_config);
             _widget = w;
-            if (_latestSnap != null) w.UpdateSnapshot(_latestSnap);
+            SensorSnapshot snapshot = _snapshotQueue.Latest;
+            _lastWidgetSnap = null;
+            if (snapshot != null)
+            {
+                w.UpdateSnapshot(snapshot);
+                _lastWidgetSnap = snapshot;
+            }
             w.InvalidateAutostartCache(_autostartState);
 
             w.MenuOpening += delegate
@@ -770,7 +854,12 @@ namespace TempTray
                 if (_widget != null)
                 {
                     _widget.ApplyConfigChanges();
-                    if (_latestSnap != null) _widget.UpdateSnapshot(_latestSnap);
+                    SensorSnapshot languageSnapshot = _snapshotQueue.Latest;
+                    if (languageSnapshot != null)
+                    {
+                        _widget.UpdateSnapshot(languageSnapshot);
+                        _lastWidgetSnap = languageSnapshot;
+                    }
                 }
                 _popup.RefreshLanguage();
                 if (_popup.IsVisible)
@@ -1020,7 +1109,8 @@ namespace TempTray
 
         private void ResetMinMax()
         {
-            _monitor.ResetMinMax();
+            // Poll owns the hardware lock. Never wait for a driver call on the UI.
+            Interlocked.Exchange(ref _resetMinMaxPending, 1);
             SchedulePollNow();
         }
 
@@ -1035,18 +1125,14 @@ namespace TempTray
             if (Interlocked.Exchange(ref _pollingFlag, 1) == 1) return;
             try
             {
+                if (_shuttingDown) return;
+                // Driver discovery/initialization may itself take time; also run it off UI.
+                if (_monitor == null) _monitor = new HardwareMonitor(_historyCapacity);
+                if (_shuttingDown) return;
+                if (Interlocked.Exchange(ref _resetMinMaxPending, 0) == 1)
+                    _monitor.ResetMinMax();
                 SensorSnapshot snap = _monitor.Poll();
-                _latestSnap = snap;
-                Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(delegate
-                {
-                    if (_shuttingDown) return;
-                    if (_widget != null) _widget.UpdateSnapshot(snap);
-                    if (_popup.IsVisible)
-                    {
-                        _lastPopupSnap = snap;
-                        _popup.UpdateSnapshot(snap);
-                    }
-                }));
+                if (!_shuttingDown) _snapshotQueue.Publish(snap);
             }
             catch
             {
@@ -1054,6 +1140,21 @@ namespace TempTray
             finally
             {
                 Interlocked.Exchange(ref _pollingFlag, 0);
+            }
+        }
+
+        private void ApplyLatestSnapshot(SensorSnapshot snap)
+        {
+            if (_shuttingDown) return;
+            if (_widget != null && !object.ReferenceEquals(_lastWidgetSnap, snap))
+            {
+                _widget.UpdateSnapshot(snap);
+                _lastWidgetSnap = snap;
+            }
+            if (_popup != null && _popup.IsVisible && !object.ReferenceEquals(_lastPopupSnap, snap))
+            {
+                _popup.UpdateSnapshot(snap);
+                _lastPopupSnap = snap;
             }
         }
 
@@ -1094,10 +1195,11 @@ namespace TempTray
                 scale = TaskbarInterop.GetTaskbarDpiScale(tbHwnd);
             }
 
-            if (_latestSnap != null && !object.ReferenceEquals(_latestSnap, _lastPopupSnap))
+            SensorSnapshot snapshot = _snapshotQueue.Latest;
+            if (snapshot != null && !object.ReferenceEquals(snapshot, _lastPopupSnap))
             {
-                _lastPopupSnap = _latestSnap;
-                _popup.UpdateSnapshot(_latestSnap);
+                _popup.UpdateSnapshot(snapshot);
+                _lastPopupSnap = snapshot;
             }
 
             Rect widgetDip = new Rect(_lastLeft / scale, _lastTop / scale, _lastW / scale, _lastH / scale);
@@ -1232,7 +1334,7 @@ namespace TempTray
             bool currentEnabled = _taskInstalled && TaskbarInterop.IsAutostartEnabledFast();
             bool targetEnabled = !currentEnabled;
 
-            if (!_monitor.IsElevated && (targetEnabled && !_taskInstalled))
+            if (!_isElevated && (targetEnabled && !_taskInstalled))
             {
                 Interlocked.Exchange(ref _autostartBusy, 0);
                 RunElevatedSetupOrRelaunch();
@@ -1251,7 +1353,7 @@ namespace TempTray
                 string err = "";
                 try
                 {
-                    if (targetEnabled && _monitor.IsElevated)
+                    if (targetEnabled && _isElevated)
                     {
                         ok = TaskbarInterop.RegisterAutostartTaskElevated(exePath, out err);
                         if (ok) _taskInstalled = true;
@@ -1301,7 +1403,7 @@ namespace TempTray
 
             try
             {
-                if (!_monitor.IsElevated && TaskbarInterop.IsAutostartTaskInstalled())
+                if (!_isElevated && TaskbarInterop.IsAutostartTaskInstalled())
                 {
                     if (TaskbarInterop.RunAutostartTask())
                     {
@@ -1356,6 +1458,7 @@ namespace TempTray
             _shuttingDown = true;
 
             try { if (_delayedSyncTimer != null) _delayedSyncTimer.Stop(); } catch { }
+            try { if (_eventSyncTimer != null) _eventSyncTimer.Stop(); } catch { }
             try { if (_tbStateHook != IntPtr.Zero) { TaskbarInterop.UnhookWinEvent(_tbStateHook); _tbStateHook = IntPtr.Zero; } } catch { }
             try { if (_tbLocationHook != IntPtr.Zero) { TaskbarInterop.UnhookWinEvent(_tbLocationHook); _tbLocationHook = IntPtr.Zero; } } catch { }
             try { if (_fgHook != IntPtr.Zero) { TaskbarInterop.UnhookWinEvent(_fgHook); _fgHook = IntPtr.Zero; } } catch { }
@@ -1368,7 +1471,14 @@ namespace TempTray
             try { if (_exitEvent != null) _exitEvent.Close(); } catch { }
             try { if (_popup != null) _popup.Close(); } catch { }
             try { if (_widget != null) _widget.Close(); } catch { }
-            try { if (_monitor != null) _monitor.Dispose(); } catch { }
+            // A stalled native driver must not hold the window open on exit.
+            // Best-effort cleanup on a worker; Windows releases process handles at exit.
+            if (Interlocked.CompareExchange(ref _pollingFlag, 1, 0) == 0)
+            {
+                HardwareMonitor monitor = _monitor;
+                if (monitor != null) ThreadPool.QueueUserWorkItem(delegate
+                { try { monitor.Dispose(); } catch { } });
+            }
 
             Shutdown(0);
         }

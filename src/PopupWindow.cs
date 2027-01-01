@@ -26,6 +26,9 @@ namespace TempTray
         private Button _overviewNav,_graphsNav;
         private ScrollViewer _tabScroll;
         private bool _graphsSelected;
+        private bool _toggleStyleValid, _styledAutostart, _styledLight;
+        private WidgetLayoutMode _styledMode;
+        private int _styledInterval;
         private HwndSource _nativeSource;
         private bool _nativeHeightAnchor;
         private bool _nativeTopAnchor;
@@ -643,6 +646,7 @@ namespace TempTray
 
         private void BuildUi()
         {
+            _toggleStyleValid = false;
             // Outer margin for soft drop shadow
             Grid outer = new Grid();
             outer.Margin = new Thickness(12);
@@ -1534,6 +1538,9 @@ namespace TempTray
         public void UpdateToggleHighlights()
         {
             WidgetLayoutMode mode = _config.GetLayoutMode();
+            if (_toggleStyleValid && _styledMode == mode &&
+                _styledInterval == _config.IntervalMs && _styledAutostart == _autostartEnabled &&
+                _styledLight == _isLight) return;
             ApplySegmentState(_btnStacked, mode == WidgetLayoutMode.Stacked);
             ApplySegmentState(_btnHoriz, mode == WidgetLayoutMode.Horizontal);
             ApplySegmentState(_btnCompact, mode == WidgetLayoutMode.Compact);
@@ -1567,6 +1574,11 @@ namespace TempTray
                     }
                 }
             }
+            _styledMode = mode;
+            _styledInterval = _config.IntervalMs;
+            _styledAutostart = _autostartEnabled;
+            _styledLight = _isLight;
+            _toggleStyleValid = true;
         }
 
         public void UpdateSnapshot(SensorSnapshot snap)

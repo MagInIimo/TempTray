@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.6 - 2027-01-01
+
+- Keep sensor initialization, polling and min/max reset off the WPF UI thread; a busy driver no longer blocks the reset or the shutdown path.
+- Coalesce sampling to the newest snapshot at background priority rather than replaying obsolete UI work under load.
+- Limit frequent shell location notifications to one timed position refresh and avoid repainting unchanged settings controls. Preserve foreground settle, input-selector and fullscreen handling.
+
 ## 2.0.5 - 2026-12-29
 
 - Center button text and icons without the previous one-DIP upward offset; button dimensions and existing hover actions remain unchanged.
